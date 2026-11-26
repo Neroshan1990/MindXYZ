@@ -1,0 +1,86 @@
+# MindXYZ behind Caddy (automatic HTTPS).
+#   Settings file: anywhere OUTSIDE the workspace, e.g. ~/.config/mindxyz/mindxyz.env (see README).
+#   MINDXYZ_ENV_FILE=~/.config/mindxyz/mindxyz.env docker compose --env-file "$MINDXYZ_ENV_FILE" up -d
+# scripts/docker-local.sh does all of this for a local setup.
+#
+# Two containers from one image keep the secrets away from the terminals:
+#   mindxyz    the server: login, secrets, web app. Never sees the workspace.
+#   workspace  files and terminals, as the unprivileged `node` user. Never sees the secrets, and
+#              cannot see the server's processes (separate PID namespace).
+# They talk over a unix socket on the `mindxyz-run` volume. Restarting `mindxyz` (a config change,
+# a crash) leaves terminals running; recreating `workspace` (a new image) ends them.
+name: mindxyz
+
+services:
+  workspace:
+    image: mindxyz:latest
+    command: ['node', '/app/dist/host.js']
+    # No `init: true`: the image's entrypoint is tini, which must be PID 1 to reap the terminals'
+    # orphaned processes. A second init in front of it stops that.
+    restart: unless-stopped
+    # No env_file: the settings file holds the secrets. Only these values are passed.
+    environment:
+      NODE_ENV: production
+      HOST_SOCKET: /run/mindxyz/host.sock
+      TERMINAL_IDLE_HOURS: ${TERMINAL_IDLE_HOURS:-24}
+      MAX_TERMINALS: ${MAX_TERMINALS:-20}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-100}
+    volumes:
+      # The folder the IDE edits. Defaults to ./workspace next to this file.
+      - ${WORKSPACE_DIR:-./workspace}:/workspace
+      # Shell history, dotfiles, ~/.ssh, caches: kept across restarts and upgrades.
+      - mindxyz-home:/home/node
+      - mindxyz-run:/run/mindxyz
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "require('http').get({socketPath:'/run/mindxyz/host.sock',path:'/host/health'},r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+
+  mindxyz:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: mindxyz:latest
+    restart: unless-stopped
+    env_file: ${MINDXYZ_ENV_FILE:-.env}
+    environment:
+      NODE_ENV: production
+      HOST_SOCKET: /run/mindxyz/host.sock
+    volumes:
+      - mindxyz-run:/run/mindxyz
+      # Session state ("log out other devices" must survive restarts).
+      - mindxyz-data:/data
+    depends_on:
+      - workspace
+    # No published ports: only Caddy can reach the app.
+    expose:
+      - '3000'
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - mindxyz
+    ports:
+      - '80:80'
+      - '443:443'
+      - '443:443/udp'
+    environment:
+      MINDXYZ_DOMAIN: ${MINDXYZ_DOMAIN:?Set MINDXYZ_DOMAIN in the settings file}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  mindxyz-home:
+  mindxyz-run:
+  mindxyz-data:
+  caddy-data:
+  caddy-config:

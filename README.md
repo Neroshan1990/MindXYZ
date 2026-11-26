@@ -1,0 +1,179 @@
+# MindXYZ
+
+Self-hosted web IDE for a remote server: file explorer, CodeMirror editor and real terminals in the browser, usable on desktop and mobile.
+
+> **Status:** all 6 phases built. Files, editor and terminals, plus search, quick open, task running, upload/download, git status, settings, an installable mobile-friendly app (PWA), and deployment with Docker Compose or systemd.
+
+## Requirements
+
+- Linux (or WSL2), Node.js ≥ 22 (developed on 26 LTS), pnpm ≥ 10
+- `build-essential` and `python3` to compile `node-pty` during `pnpm install`
+- `ripgrep` (`rg`) for search and quick open, `git` for status decorations, `tar` for folder downloads
+
+## Development
+
+```bash
+pnpm install
+pnpm hash-password        # prompts for a password, prints AUTH_PASSWORD_HASH='...'
+mkdir -p ~/.config/mindxyz && cp .env.example ~/.config/mindxyz/dev.env
+chmod 600 ~/.config/mindxyz/dev.env   # paste the hash line and a SESSION_SECRET into it
+pnpm dev                  # server on :3000, Vite on :5173 (proxies /api and /ws)
+```
+
+Open http://localhost:5173 and log in. From WSL2, the Windows browser reaches it through localhost forwarding.
+
+`pnpm dev` and `pnpm start` read settings from `~/.config/mindxyz/dev.env` (or the file in `MINDXYZ_ENV_FILE`). Keep it outside the workspace: anything the IDE can open, its terminals can read too. `WORKSPACE_ROOT` sets the folder the IDE can see; it defaults to the folder you run `pnpm` from. Development runs files and terminals in the server process, so terminals can read the server's secrets there; the deploy setups below separate them.
+
+| Command                      | What it does                                           |
+| ---------------------------- | ------------------------------------------------------ |
+| `pnpm test`                  | Vitest across all packages                             |
+| `pnpm typecheck`             | `tsc` in each package                                  |
+| `pnpm lint` / `pnpm format`  | ESLint / Prettier                                      |
+| `pnpm build`                 | Builds `packages/web/dist` and `packages/server/dist`  |
+| `pnpm start`                 | Runs the built server, which also serves the web build |
+| `pnpm hash-password`         | Prints an argon2id hash for `AUTH_PASSWORD_HASH`       |
+| `pnpm -F @mindxyz/web icons` | Regenerates the PNG app icons in `packages/web/public` |
+
+The service worker is only built into production builds (`pnpm build`); `pnpm dev` runs without one.
+
+## Configuration
+
+| Variable              | Default                       | Notes                                                                                   |
+| --------------------- | ----------------------------- | --------------------------------------------------------------------------------------- |
+| `WORKSPACE_ROOT`      | folder `pnpm` was run from    | All file access is confined to this folder, including through symlinks.                 |
+| `AUTH_PASSWORD_HASH`  | none (required in prod)       | Changing it logs out every existing session.                                            |
+| `SESSION_SECRET`      | random per start (dev)        | ≥ 32 characters, required in prod. Rotate it to invalidate all sessions.                |
+| `HOST` / `PORT`       | `127.0.0.1` / `3000`          | Keep `127.0.0.1` behind a reverse proxy.                                                |
+| `COOKIE_SECURE`       | `true` in production          | Secure, `__Host-` cookie; set `false` only for plain-HTTP testing.                      |
+| `SHELL`               | `$SHELL`, else `/bin/bash`    | Shell for terminals, started as a login shell.                                          |
+| `TERMINAL_IDLE_HOURS` | `24`                          | Terminals no browser has attached for this long are killed.                             |
+| `MAX_TERMINALS`       | `20`                          | Limit on terminals running at once.                                                     |
+| `MAX_UPLOAD_MB`       | `100`                         | Largest file accepted by upload.                                                        |
+| `RG_PATH`             | `rg`                          | ripgrep binary used for search and quick open.                                          |
+| `TRUST_PROXY`         | `loopback,uniquelocal` (prod) | Proxies allowed to set `X-Forwarded-For` for the login rate limit. `false` trusts none. |
+| `HOST_SOCKET`         | unset                         | Unix socket of a separate workspace host (`dist/host.js`). Unset: one process.          |
+| `DATA_DIR`            | `~/.local/state/mindxyz`      | Server state: the session generation behind "Log out other devices".                    |
+
+The workspace host (`node dist/host.js`) reads `WORKSPACE_ROOT`, `HOST_SOCKET`, `SHELL`, `TERMINAL_IDLE_HOURS`, `MAX_TERMINALS`, `MAX_UPLOAD_MB` and `RG_PATH`, and refuses to start if `SESSION_SECRET` or `AUTH_PASSWORD_HASH` is set: its terminals could read them.
+
+## Deploy
+
+The server refuses to start in production without `SESSION_SECRET` and `AUTH_PASSWORD_HASH`, and the login cookie only works over HTTPS. Both setups below put HTTPS in front.
+
+Both also split MindXYZ in two, so the terminals cannot reach the secrets:
+
+- **the server** (`dist/index.js`): login, the secrets, the web app. It never opens the workspace.
+- **the workspace host** (`dist/host.js`): files, search, git and terminals, as an unprivileged user with no secrets. It listens only on a unix socket that the server proxies to after checking the session, and never receives the session cookie.
+
+Restarting the server (a settings change, a crash) leaves the terminals running. Restarting the workspace host, which an upgrade does, ends them.
+
+### Docker Compose (with Caddy for HTTPS)
+
+Needs Docker with the compose plugin, and a domain whose DNS points at the server (ports 80 and 443 open). Caddy gets the certificate automatically. On Ubuntu that is `sudo apt-get install docker.io docker-compose-v2 docker-buildx`; without `docker-buildx`, builds fail with "buildx component is missing" (prefix the build with `DOCKER_BUILDKIT=0` to use the older builder instead).
+
+The settings file holds the secrets, so keep it outside the workspace folder and outside this repository if the repository is inside the workspace:
+
+```bash
+mkdir -p ~/.config/mindxyz && chmod 700 ~/.config/mindxyz
+export MINDXYZ_ENV_FILE=~/.config/mindxyz/mindxyz.env
+cp deploy/.env.example "$MINDXYZ_ENV_FILE" && chmod 600 "$MINDXYZ_ENV_FILE"
+sed -i "s|^SESSION_SECRET=.*|SESSION_SECRET='$(openssl rand -base64 48)'|" "$MINDXYZ_ENV_FILE"
+docker build -f deploy/Dockerfile -t mindxyz .
+docker run --rm -it mindxyz node /app/dist/hash-password.js   # paste the line into the file
+# set MINDXYZ_DOMAIN and WORKSPACE_DIR (a folder writable by uid 1000) in the file, then:
+docker compose -f deploy/docker-compose.yml --env-file "$MINDXYZ_ENV_FILE" up -d
+```
+
+- Two containers run from one image. `mindxyz` (the server) gets the settings file and never mounts the workspace. `workspace` (files and terminals) mounts the workspace and `/home/node`, gets only the limits, and cannot see the server's processes. They share a socket on the `mindxyz-run` volume.
+- Terminals run as the unprivileged `node` user (uid 1000). The image includes bash, git, ripgrep, Node with pnpm, and `build-essential` + `python3`. Add tools with `--build-arg EXTRA_PACKAGES="golang openjdk-17-jdk"`, or set it to `""` for a smaller image.
+- The workspace is a bind mount (`WORKSPACE_DIR`); the user's home (`/home/node`: shell history, dotfiles, `~/.ssh`, caches) is the `mindxyz-home` volume; the server's state is `mindxyz-data`. All survive upgrades.
+- Upgrade: `git pull`, rebuild, then `up -d` as above (recreates both containers, ending terminals). Settings change: `up -d --no-deps --force-recreate mindxyz` (terminals keep running). Logs: `docker compose ... logs -f`.
+- To try it locally, set `MINDXYZ_DOMAIN=localhost`: Caddy then uses its own certificate authority, so the browser warns about the certificate.
+
+### Run locally with Docker + Caddy
+
+[scripts/docker-local.sh](scripts/docker-local.sh) runs the same stack on your machine at `https://localhost`:
+
+```bash
+scripts/docker-local.sh up                # build the image, create the settings file on first run, start
+scripts/docker-local.sh up --no-build     # start without rebuilding
+scripts/docker-local.sh restart           # restart the server only; terminals keep running (--all: everything)
+scripts/docker-local.sh rotate            # new session secret and password; signs everyone out
+scripts/docker-local.sh check             # verify the terminals cannot reach the secrets
+scripts/docker-local.sh logs -f           # also: status, down (volumes are kept)
+scripts/docker-local.sh cert              # save Caddy's root CA and print how to trust it
+```
+
+- The first `up` asks for the login password (or reads `MINDXYZ_PASSWORD`, or generates one with `--random-password` into `~/.config/mindxyz/local-password.txt`, mode 600) and writes `~/.config/mindxyz/local.env` (mode 600) with `MINDXYZ_DOMAIN=localhost`, a generated `SESSION_SECRET` and the hash. It never overwrites an existing settings file, and refuses to create one inside the workspace.
+- Earlier versions wrote `deploy/.env`, inside the repository and so readable from the IDE. The script moves it to `~/.config/mindxyz/local.env` automatically; then run `rotate`, since the old values may have been seen.
+- `rotate` and `restart` recreate or restart only the server container, so terminals keep running.
+- The workspace defaults to `~/projects` (choose with `--workspace DIR` on the first run). It is a bind mount: anything done in the IDE or its terminals changes those real files.
+- Without `docker-buildx` the script falls back to the older builder by itself.
+- The containers use `restart: unless-stopped`, so they come back whenever Docker starts, until you run `down`.
+- On WSL, Windows browsers reach it at `https://localhost` too. `cert` prints a `certutil -user` command that trusts Caddy's CA for your Windows user only, which removes the certificate warning.
+
+### systemd (bare metal)
+
+```bash
+sudo ./deploy/install.sh --install-deps
+```
+
+- Creates two unprivileged users (no sudo): `mindxyz`, which owns the workspace at `/srv/mindxyz/workspace` (change with `--workspace`) and runs the terminals, and `mindxyz-srv` (no shell), which runs the server.
+- Installs two services: `mindxyz-host.service` (files and terminals, as `mindxyz`) and `mindxyz.service` (the server, as `mindxyz-srv`, with `ProtectProc=invisible`, a read-only system and no access to `/home`). They talk over `/run/mindxyz/host.sock` (mode 0660, group `mindxyz`).
+- Uses the system Node.js if it is 22 or newer; otherwise downloads the official build into `/opt/mindxyz/node` and checks its SHA-256.
+- Builds a release into `/opt/mindxyz/releases/<timestamp>`, points `/opt/mindxyz/current` at it, and keeps the last 3 for rollback. The app files are owned by root, so neither service user can change them.
+- Asks for the login password once and writes `/etc/mindxyz/mindxyz.env` (the secrets; **0600 root:root**, read by systemd as root, so no user can read it) and `/etc/mindxyz/workspace.env` (workspace settings, no secrets). Re-running the script upgrades, never overwrites these files, and resets the secrets file to 0600 root:root every time. For unattended installs set `MINDXYZ_PASSWORD_HASH`.
+- Listens on `127.0.0.1:3000`. Put a reverse proxy in front: [deploy/Caddyfile.host](deploy/Caddyfile.host) or [deploy/nginx/mindxyz.conf](deploy/nginx/mindxyz.conf).
+- Logs: `journalctl -u mindxyz -u mindxyz-host -f`. Upgrade: `git pull && sudo ./deploy/install.sh`. Roll back: point `/opt/mindxyz/current` at an older release and restart both services. Remove: `sudo ./deploy/install.sh --uninstall` (add `--purge` to also remove the config and both users; workspace folders are never deleted).
+- `systemctl restart mindxyz` (after changing the secrets file) leaves terminals running; restarting `mindxyz-host`, or upgrading, ends them.
+
+### Plain `node` (anything else)
+
+```bash
+pnpm build
+NODE_ENV=production SESSION_SECRET="$(openssl rand -base64 48)" AUTH_PASSWORD_HASH='<hash>' pnpm start
+```
+
+`node packages/server/dist/hash-password.js` prints a hash without needing dev tools. This runs everything in one process, where terminals can read the secrets. To separate them, run `node dist/host.js` as another user with `WORKSPACE_ROOT` and `HOST_SOCKET`, and start the server with the same `HOST_SOCKET`, as the two setups above do.
+
+## How it works
+
+- **Auth:** one password, checked with argon2id. Login is rate-limited to 5 attempts per minute per IP. The session is a signed, HttpOnly, SameSite=Strict cookie that lasts 7 days, and a cookie claiming a later expiry is rejected. The only session state on the server is a generation number: _Settings → Log out other devices_ raises it, which invalidates every other cookie and closes their WebSockets, while this device gets a fresh cookie. Mutating requests need an `X-Requested-With` header and a same-origin `Origin`. WebSocket upgrades are checked for both the session and the Origin.
+- **Files:** every path is resolved against `WORKSPACE_ROOT` and rejected if it escapes, including through symlinks and broken symlinks. Saves are atomic (temp file, then rename), keep file permissions, and write through in-workspace symlinks. Each save sends an etag (a SHA-256 of the content it was based on), and the server answers `409` if the file on disk differs, even when another tool kept its size and modification time. Saves to the same file are handled one at a time.
+- **Live updates:** the browser tells the server which folders are on screen, and the server watches only those (not recursively, so `node_modules` costs nothing until opened). Open files without unsaved edits reload silently. Files with unsaved edits show a "changed on disk" banner with Reload and Overwrite. If the server runs out of file watchers (`fs.inotify.max_user_watches`, shared by every process of its user), the explorer says "Live updates paused" and re-reads what is on screen every 5 seconds instead. To raise the limit: `echo fs.inotify.max_user_watches=524288 | sudo tee /etc/sysctl.d/60-inotify.conf && sudo sysctl --system`.
+- **Editor:** CodeMirror 6 with syntax highlighting for common source and build files (package.json, pom.xml, build.gradle(.kts), Cargo.toml, pyproject.toml, go.mod, Makefile, Dockerfile, compose files, .env, CMakeLists.txt, …). Each language loads on demand. CRLF line endings are kept on save. Open tabs and expanded folders are restored on reload.
+- **Terminals:** each one is a real PTY (`node-pty`) running a login shell, shown with xterm.js.
+  - Terminals belong to the server, not the browser tab: they keep running when you close the page, and every device you log in from sees the same ones. Reconnecting replays the last ~256 KB of output. In the deploy setups they live in the workspace host, so they also survive restarts of the server.
+  - Output is batched, and a shell is paused while a slow client catches up.
+  - The shell's environment excludes the server's secrets, `NODE_ENV` and pnpm's variables.
+  - Shortcuts: Ctrl+` opens or focuses a terminal. Ctrl+C copies when text is selected, otherwise it interrupts. Ctrl+Shift+C/V copy and paste. Right-click a folder → _Open in terminal_.
+  - On touch devices a key bar adds Esc, Tab, sticky Ctrl/Alt, arrow keys and Paste. The layout also shrinks to stay above the on-screen keyboard.
+- **Search:** ripgrep over the workspace, honouring `.gitignore` and skipping `.git`. Options for match case, whole word, regex and include/exclude globs (`src/**, !*.test.ts`). Results are grouped by file, and clicking one opens the file with the match selected. Searches you replace by typing are cancelled on the server.
+- **Go to file (Ctrl+P):** fuzzy file finder ranked by file-name and word-boundary matches. `path:line[:col]` jumps to a line. In a terminal Ctrl+P stays the shell's history key.
+- **Tasks (Ctrl+Shift+B):** detected from package.json scripts (using pnpm, yarn, bun or npm based on the lockfile), Makefile targets, Gradle (`./gradlew` if present), Maven, Cargo, Go, Python (uv, poetry or pip), Docker Compose and CMake, in the root and folders up to two levels deep. Picking one runs it in a new terminal in the right folder. Typing any other text runs it as a command.
+- **Upload / download:** upload with the explorer button or menu, or drag files onto a folder. Existing files are only replaced after confirmation. Files download as-is and folders as `.tar.gz`. Images open as a preview; SVGs are served with a sandbox CSP so they cannot run scripts.
+- **Git:** the top bar shows the branch, and the explorer marks files as modified, added, untracked, deleted, renamed or conflicted, with a dot on folders that contain changes. Status refreshes on file changes and every 15 seconds, so commits made in the terminal show up.
+- **Settings (Ctrl+,):** theme (system, light or dark), editor and terminal font sizes, tab size, word wrap and hidden files. Settings are stored per browser.
+- **Phones and tablets:** under 768px wide the IDE shows one view at a time (Files, Editor, Terminal, Search) with a bottom bar. Long-press opens context menus. The phone's Back button closes the open dialog, menu or palette first, then returns to the previous view, then leaves the app. In a terminal, swipe to scroll; _Select_ on the key bar shows the output as plain text you can select and copy (touch browsers cannot select inside the terminal itself).
+- **Install as an app (PWA):** over HTTPS (or on `localhost`), use the browser's _Install app_ or _Add to Home Screen_. A service worker caches the app shell only: HTML, JS, CSS and icons. API responses, file contents and terminal traffic never touch the cache. Page loads try the network first (for 4 seconds) and fall back to the cached shell, which then shows "Can't reach the server" with a retry button. After a deploy, open pages offer a _Reload_ instead of reloading on their own, so unsaved edits are not lost.
+- **Caching:** files under `/assets/` have content hashes in their names and are cached for a year. `index.html`, `sw.js` and the manifest are always revalidated. Library code (React, CodeMirror, xterm) is in separate chunks that stay cached across app updates, and each editor language loads only when needed.
+
+## Layout
+
+Architecture, flow diagrams, protocol, security model and the test inventory: [docs/architecture.html](docs/architecture.html).
+
+```
+packages/shared   WebSocket protocol and API request schemas (zod), shared types
+packages/server   Fastify server (auth, proxy) and workspace host (fs, search, git, WebSocket hub,
+                  directory watcher, PTY manager); dist/index.js and dist/host.js
+packages/web      Vite + React client (explorer, editor, terminals, mobile layout)
+```
+
+## Security notes
+
+- **Logging in means having a shell** on the server (or in the container), as the service's user. The terminal is deliberately not sandboxed: the workspace boundary applies to the file API, not to shell commands. Use a strong password, and run MindXYZ as an unprivileged user, as both deploy setups do.
+- **HTTPS only.** The session cookie is `Secure` in production and will not be sent over plain HTTP. Never set `COOKIE_SECURE=false` on a reachable server.
+- **Terminals cannot reach the server's secrets in the deploy setups.** The secrets live only in the server process, which runs as another user (systemd) or in another container (Docker), and its settings file is unreadable to the terminal user (0600 root:root, or outside the workspace). So code a terminal runs, such as an npm install script, a build tool or later an AI agent, cannot read `SESSION_SECRET` or `AUTH_PASSWORD_HASH` from `/proc` or a file, and cannot use a file-path race to make the server read them. `scripts/docker-local.sh check` verifies this on the local stack. In development (one process) they are not separated.
+- **It is still a shell.** Separating the secrets protects the login; it does not make MindXYZ suitable for giving people a restricted account, because the terminal user can do anything that user can do.
+- **Put another lock in front if it is reachable from the internet:** a VPN such as Tailscale or WireGuard, or an identity proxy such as Cloudflare Access, adds a second factor before anyone sees the login page. Login attempts are limited to 5 per minute per IP; behind a proxy, keep `TRUST_PROXY` at its default so clients cannot fake their address.
+- **Docker socket:** do not mount `/var/run/docker.sock` into the container. It would give every terminal root on the host.

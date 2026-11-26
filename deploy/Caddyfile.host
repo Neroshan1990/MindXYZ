@@ -1,0 +1,15 @@
+# Caddy in front of a systemd install (MindXYZ on 127.0.0.1:3000).
+# Copy into /etc/caddy/Caddyfile, set your domain, then: systemctl reload caddy
+# Caddy gets and renews the certificate automatically (ports 80 and 443 must reach this host).
+ide.example.com {
+	encode zstd gzip
+
+	# WebSockets (/ws) are proxied automatically, and the Host header is kept, which MindXYZ's
+	# same-origin checks rely on.
+	reverse_proxy 127.0.0.1:3000
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+}

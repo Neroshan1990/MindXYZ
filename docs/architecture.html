@@ -1,0 +1,1525 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MindXYZ Architecture</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: a technical reference sheet. Sticky contents rail on the left, one wide reading
+   column on the right, diagrams and tables allowed to run wider than the text. */
+:root {
+  --bg: #f4f6f9;
+  --surface: #ffffff;
+  --ink: #1b2130;
+  --muted: #5d6578;
+  --line: #d5dae4;
+  --accent: #2f62c9;
+  --ok: #1d8a4f;
+  --warn: #b5730f;
+  --font-display: 'IBM Plex Sans Condensed', 'Arial Narrow', system-ui, sans-serif;
+  --font-body: 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, 'Cascadia Code', Menlo, Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #12151c;
+    --surface: #1a1f29;
+    --ink: #e2e6ee;
+    --muted: #949cb0;
+    --line: #2f3646;
+    --accent: #7ea3f2;
+    --ok: #4cc283;
+    --warn: #e0a548;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #12151c;
+  --surface: #1a1f29;
+  --ink: #e2e6ee;
+  --muted: #949cb0;
+  --line: #2f3646;
+  --accent: #7ea3f2;
+  --ok: #4cc283;
+  --warn: #e0a548;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 15px/1.6 var(--font-body);
+}
+a { color: var(--accent); }
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+code, .mono { font-family: var(--font-mono); font-size: 0.86em; }
+code { background: color-mix(in srgb, var(--line) 45%, transparent); padding: 0.05em 0.35em; border-radius: 4px; }
+
+.shell {
+  display: grid;
+  grid-template-columns: 230px minmax(0, 1fr);
+  gap: 40px;
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 32px 24px 80px;
+}
+nav.toc {
+  position: sticky;
+  top: 24px;
+  align-self: start;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13.5px;
+}
+nav.toc .brand {
+  font: 600 20px/1.2 var(--font-display);
+  letter-spacing: 0.01em;
+  margin-bottom: 12px;
+}
+nav.toc a {
+  color: var(--muted);
+  text-decoration: none;
+  padding: 4px 10px;
+  border-left: 2px solid var(--line);
+}
+nav.toc a:hover { color: var(--ink); border-left-color: var(--accent); }
+nav.toc .num { font-family: var(--font-mono); font-size: 11.5px; margin-right: 6px; }
+
+main { min-width: 0; display: flex; flex-direction: column; gap: 56px; }
+section { display: flex; flex-direction: column; gap: 14px; scroll-margin-top: 20px; }
+h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; margin: 0; line-height: 1.2; }
+h1 { font-size: 40px; letter-spacing: -0.01em; }
+h2 { font-size: 26px; display: flex; gap: 12px; align-items: baseline; }
+h2 .num { font: 500 14px var(--font-mono); color: var(--accent); }
+h3 { font-size: 18px; margin-top: 8px; }
+p { margin: 0; max-width: 68ch; }
+.lede { font-size: 17px; color: var(--muted); max-width: 70ch; }
+ul.tight { margin: 0; padding-left: 20px; max-width: 70ch; }
+ul.tight li + li { margin-top: 4px; }
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+}
+.fact {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px 14px;
+}
+.fact b { display: block; font: 600 22px/1.2 var(--font-display); font-variant-numeric: tabular-nums; }
+.fact span { font-size: 13px; color: var(--muted); }
+
+figure {
+  margin: 0;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 16px;
+  overflow-x: auto;
+}
+figure svg { display: block; width: 100%; height: auto; min-width: 640px; color: var(--ink); }
+figcaption { margin-top: 10px; font-size: 13.5px; color: var(--muted); max-width: 80ch; }
+svg text { font-family: var(--font-mono); font-size: 12px; fill: currentColor; }
+svg .t-title { font-family: var(--font-body); font-weight: 600; font-size: 13px; }
+svg .t-small { font-size: 11px; fill: var(--muted); }
+svg .box { fill: var(--surface); stroke: currentColor; stroke-width: 1.2; }
+svg .frame { fill: none; stroke: var(--line); stroke-width: 1.5; }
+svg .life { stroke: var(--line); stroke-width: 1.2; stroke-dasharray: 4 4; }
+svg .msg { stroke: currentColor; stroke-width: 1.3; fill: none; }
+svg .ret { stroke: currentColor; stroke-width: 1.1; fill: none; stroke-dasharray: 5 3; }
+svg .hot { stroke: var(--accent); }
+svg .hot-fill { fill: var(--accent); }
+svg .hot-text { fill: var(--accent); }
+svg .note { fill: color-mix(in srgb, var(--accent) 9%, var(--surface)); stroke: var(--accent); stroke-width: 1; }
+svg .alt { fill: none; stroke: var(--muted); stroke-width: 1; stroke-dasharray: 6 4; }
+
+.table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: left; vertical-align: top; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+th { font-weight: 600; font-size: 12.5px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); background: color-mix(in srgb, var(--line) 25%, var(--surface)); position: sticky; top: 0; }
+tr:last-child td { border-bottom: 0; }
+td.mono, td code { white-space: nowrap; }
+.compare td:first-child { font-weight: 600; white-space: nowrap; }
+.compare th:nth-child(2), .compare td:nth-child(2) { background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
+
+.pill { display: inline-block; font: 500 11.5px/1.5 var(--font-mono); padding: 1px 8px; border-radius: 999px; border: 1px solid currentColor; white-space: nowrap; }
+.pill.pass { color: var(--ok); }
+.pill.unit { color: var(--accent); }
+.pill.integration { color: var(--warn); }
+.pill.browser { color: var(--muted); }
+.pill.deploy { color: var(--ink); }
+.pill.planned { color: var(--warn); }
+
+.controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.controls input, .controls select {
+  font: inherit; font-size: 14px; color: var(--ink); background: var(--surface);
+  border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; min-height: 36px;
+}
+.controls input { flex: 1 1 240px; }
+.controls .count { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+.card h3 { margin: 0; }
+
+/* Newcomer additions: reading guide, glossary, commands, phase history */
+.guide { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.guide a { display: flex; flex-direction: column; gap: 2px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); text-decoration: none; }
+.guide a:hover { border-color: var(--accent); }
+.guide a b { font-weight: 600; }
+.guide a span { font-size: 13px; color: var(--muted); }
+
+dl.gloss { margin: 0; display: grid; grid-template-columns: minmax(130px, 200px) minmax(0, 1fr); border: 1px solid var(--line); border-radius: 10px; background: var(--surface); overflow: hidden; }
+dl.gloss dt, dl.gloss dd { margin: 0; padding: 9px 14px; border-bottom: 1px solid var(--line); }
+dl.gloss dt { font-weight: 600; background: color-mix(in srgb, var(--line) 22%, var(--surface)); }
+dl.gloss dd { min-width: 0; max-width: 78ch; }
+dl.gloss dt:last-of-type, dl.gloss dd:last-of-type { border-bottom: 0; }
+.gloss-group { font: 600 12.5px var(--font-body); text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin-top: 6px; }
+
+pre.cmd { margin: 0; padding: 12px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; overflow-x: auto; font: 13px/1.55 var(--font-mono); }
+pre.cmd .c { color: var(--muted); }
+
+.growth { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 8px; align-items: end; }
+.growth div { display: flex; flex-direction: column; align-items: stretch; gap: 4px; min-width: 0; }
+.growth i { display: block; background: color-mix(in srgb, var(--accent) 70%, var(--surface)); border-radius: 3px 3px 0 0; }
+.growth b { font: 600 13px var(--font-mono); font-variant-numeric: tabular-nums; text-align: center; }
+.growth span { font: 11.5px var(--font-mono); color: var(--muted); text-align: center; border-top: 1px solid var(--line); padding-top: 4px; }
+
+ol.phases { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 18px; }
+ol.phases > li { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; scroll-margin-top: 20px; }
+.ph-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; }
+.ph-head .ph-num { font: 500 13px var(--font-mono); color: var(--accent); }
+.ph-head h3 { margin: 0; font-size: 20px; }
+.ph-head .ph-meta { font: 12.5px var(--font-mono); color: var(--muted); margin-left: auto; }
+.ph-goal { color: var(--muted); }
+.ph-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px 24px; }
+.ph-grid > div { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.ph-grid h4 { margin: 0; font: 600 12px var(--font-body); text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+.ph-grid ul { margin: 0; padding-left: 18px; }
+.ph-grid li + li { margin-top: 4px; }
+.ph-grid li b { font-weight: 600; }
+
+@media (max-width: 860px) {
+  dl.gloss { grid-template-columns: 1fr; }
+  dl.gloss dt { border-bottom: 0; padding-bottom: 2px; }
+  .ph-head .ph-meta { margin-left: 0; width: 100%; }
+}
+
+@media (max-width: 860px) {
+  .shell { grid-template-columns: 1fr; gap: 24px; padding: 20px 16px 60px; }
+  nav.toc { position: static; flex-direction: row; flex-wrap: wrap; gap: 6px; }
+  nav.toc .brand { width: 100%; margin-bottom: 0; }
+  nav.toc a { border-left: 0; border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; }
+  h1 { font-size: 30px; }
+}
+</style>
+</head>
+<body>
+<div class="shell">
+<nav class="toc" aria-label="Contents">
+  <div class="brand">MindXYZ</div>
+  <a href="#overview"><span class="num">01</span>Overview</a>
+  <a href="#glossary"><span class="num">02</span>Words to know</a>
+  <a href="#architecture"><span class="num">03</span>Architecture</a>
+  <a href="#packages"><span class="num">04</span>Packages</a>
+  <a href="#stack"><span class="num">05</span>Tech stack</a>
+  <a href="#running"><span class="num">06</span>Running it</a>
+  <a href="#history"><span class="num">07</span>Phases 1–8</a>
+  <a href="#flows"><span class="num">08</span>Flows</a>
+  <a href="#protocol"><span class="num">09</span>WebSocket protocol</a>
+  <a href="#api"><span class="num">10</span>REST API</a>
+  <a href="#security"><span class="num">11</span>Security model</a>
+  <a href="#compare"><span class="num">12</span>Comparison</a>
+  <a href="#tests"><span class="num">13</span>Test cases</a>
+  <a href="#gaps"><span class="num">14</span>Gaps &amp; roadmap</a>
+  <a href="#review"><span class="num">15</span>Architecture review</a>
+</nav>
+
+<main>
+<!-- 01 -->
+<section id="overview">
+  <h1>MindXYZ architecture</h1>
+  <p class="lede">MindXYZ is a code editor that lives on a server and opens in a web browser. You get a file explorer, an editor with syntax highlighting and real terminals, on a desktop or a phone. It is built for one owner. This page is written for someone new to the project: it explains every part, why each choice was made, and how the project got here in eight phases.</p>
+  <div class="facts">
+    <div class="fact"><b>8 of 8</b><span>phases done, up to the R1–R8 security fixes</span></div>
+    <div class="fact"><b>3</b><span>packages: shared, server, web</span></div>
+    <div class="fact"><b>165</b><span>unit &amp; integration tests, 20 files</span></div>
+    <div class="fact"><b>57</b><span>browser checks (headless Edge)</span></div>
+    <div class="fact"><b>3</b><span>ways to run it: dev, Docker + Caddy, systemd</span></div>
+    <div class="fact"><b>160 KB</b><span>app chunk; libraries cached apart</span></div>
+  </div>
+  <p><strong>What it does, in one picture:</strong> your browser shows the IDE. Everything it shows comes from a small Node.js program on the server. When you open a file, the browser asks that program for it. When you type in a terminal, your keystrokes travel to a real shell on the server, and its output travels back. Nothing runs on your own computer except the page.</p>
+  <p>Scope is deliberate: one password, one workspace folder, terminals owned by the server so they outlive the browser tab, and a phone layout treated as a first-class target. There are no extensions, language servers or debugger.</p>
+  <p><strong>Security stance:</strong> anyone who can log in has a shell on the server, as an unprivileged terminal user. The workspace boundary protects the file API, not the terminal. Since Phase 8 the deploy setups split MindXYZ in two, so that the terminals, and anything they run, cannot reach the login secrets. The <em>server</em> holds the secrets and serves login and the web app. The <em>workspace host</em> runs files and terminals as another user, with no secrets. Run it behind HTTPS, with a strong password.</p>
+  <h3>How to read this page</h3>
+  <div class="guide">
+    <a href="#glossary"><b>New to web servers?</b><span>Start with the words to know.</span></a>
+    <a href="#stack"><b>Want the tools?</b><span>Tech stack: what each one is and why.</span></a>
+    <a href="#history"><b>Want the story?</b><span>Phases 1–8, with every change and its reason.</span></a>
+    <a href="#running"><b>Want to run it?</b><span>Commands for dev, local Docker and servers.</span></a>
+  </div>
+</section>
+
+<!-- 02 -->
+<section id="glossary">
+  <h2><span class="num">02</span>Words to know</h2>
+  <p>The rest of the page uses these terms. Each one says what the thing is in general, then what it means in MindXYZ.</p>
+  <div class="gloss-group">The web basics</div>
+  <dl class="gloss">
+    <dt>Client and server</dt><dd>The <em>client</em> is the page running in your browser. The <em>server</em> is the program on the remote machine that answers it. In development MindXYZ is one Node.js process; when deployed it is two (see <em>Workspace host</em>).</dd>
+    <dt>REST API</dt><dd>A set of URLs the client calls to ask for or change something, such as <code>GET /api/fs/read?path=README.md</code>. Each call is a question with one answer. MindXYZ uses it for files, search, tasks and git.</dd>
+    <dt>WebSocket</dt><dd>A connection that stays open so both sides can send messages at any time. MindXYZ uses one per browser tab, at <code>/ws</code>, for anything live: terminal output, "this folder changed" events and the list of terminals.</dd>
+    <dt>HTTPS and TLS</dt><dd>Encrypted HTTP. The browser checks a certificate to know it is talking to the right server. MindXYZ itself speaks plain HTTP; a reverse proxy in front adds HTTPS.</dd>
+    <dt>Reverse proxy</dt><dd>A server that sits in front of an app, receives the public traffic, and passes it on. MindXYZ uses Caddy (or nginx) for this, because it handles certificates automatically.</dd>
+    <dt>Cookie and session</dt><dd>A small value the browser sends back with every request. After you log in, MindXYZ gives you a signed cookie that proves who you are for 7 days, or until you choose <em>Log out other devices</em> on another one.</dd>
+    <dt>CSRF</dt><dd>Cross-site request forgery: another website tricking your browser into sending a request with your cookie. MindXYZ blocks it by requiring a custom header and a matching <code>Origin</code>.</dd>
+    <dt>CSP</dt><dd>Content Security Policy: a header that tells the browser which scripts and styles a page may load. It limits the damage if someone injects HTML.</dd>
+    <dt>Service worker and PWA</dt><dd>A service worker is a script the browser keeps that can answer requests from a cache. A PWA (progressive web app) uses one, plus a manifest, so the site can be installed like an app. MindXYZ caches only the app's own files, never your data.</dd>
+  </dl>
+  <div class="gloss-group">The IDE parts</div>
+  <dl class="gloss">
+    <dt>Workspace</dt><dd>The one folder on the server that the IDE shows (<code>WORKSPACE_ROOT</code>). The file API can't reach outside it. Anything inside it can be read by the terminals too, so settings files with secrets live elsewhere.</dd>
+    <dt>Workspace host</dt><dd>The process that does everything that touches the workspace: files, search, git and terminals (<code>dist/host.js</code>). Deployments run it as the unprivileged terminal user, with no secrets, behind a unix socket that only the server talks to. The server checks the session first and never forwards the cookie.</dd>
+    <dt>PTY</dt><dd>Pseudo-terminal: what the operating system gives a program so it behaves as if a person is typing at a real terminal. Colours, <code>vim</code>, <code>top</code> and Ctrl+C all depend on it. MindXYZ creates PTYs with <code>node-pty</code>.</dd>
+    <dt>Scrollback</dt><dd>The recent output a terminal keeps. MindXYZ keeps about 256 KB per terminal, so a reconnecting browser can show what happened while it was away.</dd>
+    <dt>etag</dt><dd>A short fingerprint of a file version, here a SHA-256 hash of its content (it was modification time and size before Phase 8). The editor sends it back when saving, so the server can tell if the file changed on disk in the meantime.</dd>
+    <dt>Atomic write</dt><dd>Writing a new file next to the old one and then renaming it into place, in one step. If the machine crashes, you have either the old file or the new one, never half of each.</dd>
+    <dt>Path traversal</dt><dd>Tricks like <code>../../etc/passwd</code> or a symlink that point outside the allowed folder. PathGuard resolves every path and rejects those.</dd>
+    <dt>ripgrep (<code>rg</code>)</dt><dd>A very fast search tool that respects <code>.gitignore</code>. MindXYZ runs it for "search in files" and "go to file".</dd>
+  </dl>
+  <div class="gloss-group">The build and deploy words</div>
+  <dl class="gloss">
+    <dt>Monorepo</dt><dd>One repository holding several packages that are developed together. MindXYZ has three: <code>shared</code>, <code>server</code>, <code>web</code>.</dd>
+    <dt>Bundler</dt><dd>A tool that turns many source files into a few files ready to run or download. Vite bundles the web app; tsup bundles the server.</dd>
+    <dt>Schema validation</dt><dd>Checking that incoming data has the expected shape before using it. zod schemas in the <code>shared</code> package check every request and WebSocket message.</dd>
+    <dt>Container and image</dt><dd>An image is a packaged filesystem with an app and everything it needs. A container is a running copy of it. Docker builds and runs them; Docker Compose starts several together from one file.</dd>
+    <dt>Volume and bind mount</dt><dd>Ways to keep data outside a container so it survives restarts. A bind mount maps a host folder in (the workspace); a named volume is storage Docker manages (the home folder).</dd>
+    <dt>systemd unit</dt><dd>A file telling Linux how to start, stop and restart a background service. MindXYZ has two: <code>mindxyz.service</code> (the server) and <code>mindxyz-host.service</code> (the workspace host).</dd>
+    <dt>WSL</dt><dd>Windows Subsystem for Linux: a real Linux running inside Windows. MindXYZ is developed there, and Windows browsers reach it at <code>localhost</code>.</dd>
+  </dl>
+</section>
+
+<!-- 02 -->
+<section id="architecture">
+  <h2><span class="num">03</span>Architecture</h2>
+  <p>The browser keeps one HTTP client and one WebSocket; everything live (file changes, terminal I/O, session lists) travels over that socket. On the server side there are two layers. The <strong>server</strong> holds the secrets and handles login, the auth checks and the web app. The <strong>workspace host</strong> handles files, search, git and terminals. In development both run in one Node.js process. In the Docker and systemd setups they are separate processes, under different users or containers, joined by a unix socket.</p>
+  <figure>
+    <svg viewBox="0 0 1000 560" role="img" aria-label="Browser, Fastify server and Linux host. The browser talks to the server over HTTPS /api and one WebSocket /ws; the server reaches the workspace files, ripgrep, git, tar, inotify and PTY shells.">
+      <defs>
+        <marker id="arch-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker>
+        <marker id="arch-h" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="hot-fill"/></marker>
+      </defs>
+      <!-- frames -->
+      <rect class="frame" x="20" y="20" width="300" height="520" rx="10"/>
+      <text class="t-title" x="36" y="44">Browser (desktop · phone · PWA)</text>
+      <rect class="frame" x="370" y="20" width="340" height="520" rx="10"/>
+      <text class="t-title" x="386" y="44">Node 26 · Fastify 5 (server + workspace host)</text>
+      <rect class="frame" x="760" y="20" width="220" height="520" rx="10"/>
+      <text class="t-title" x="776" y="44">Linux host</text>
+
+      <!-- browser -->
+      <rect class="box" x="40" y="60" width="260" height="44" rx="6"/><text x="170" y="87" text-anchor="middle">React UI · explorer · palette</text>
+      <rect class="box" x="40" y="116" width="260" height="44" rx="6"/><text x="170" y="143" text-anchor="middle">CodeMirror 6 · xterm.js 6</text>
+      <rect class="box" x="40" y="188" width="260" height="44" rx="6"/><text x="170" y="215" text-anchor="middle">api/client.ts (fetch)</text>
+      <rect class="box" x="40" y="244" width="260" height="44" rx="6"/><text x="170" y="271" text-anchor="middle">zustand stores</text>
+      <rect class="box" x="40" y="316" width="260" height="44" rx="6"/><text x="170" y="343" text-anchor="middle">sync.ts · ReconnectingSocket</text>
+      <rect class="box" x="40" y="428" width="260" height="44" rx="6" stroke-dasharray="5 3"/><text x="170" y="455" text-anchor="middle">service worker · shell cache</text>
+      <rect class="box" x="40" y="484" width="260" height="44" rx="6"/><text x="170" y="511" text-anchor="middle">localStorage · UI state, settings</text>
+
+      <!-- server -->
+      <rect class="box" x="390" y="60" width="300" height="44" rx="6"/><text x="540" y="87" text-anchor="middle">helmet CSP · login rate limit</text>
+      <rect class="box" x="390" y="116" width="300" height="44" rx="6"/><text x="540" y="143" text-anchor="middle">auth hook · cookie, CSRF, Origin</text>
+      <rect class="box" x="390" y="188" width="300" height="44" rx="6"/><text x="540" y="215" text-anchor="middle">REST · fs, transfer, search, tasks, git</text>
+      <rect class="box" x="390" y="244" width="300" height="44" rx="6"/><text x="540" y="271" text-anchor="middle">PathGuard · realpath, symlink-safe</text>
+      <rect class="box" x="390" y="316" width="300" height="44" rx="6"/><text x="540" y="343" text-anchor="middle">WS hub /ws · zod protocol</text>
+      <rect class="box" x="390" y="372" width="300" height="44" rx="6"/><text x="540" y="399" text-anchor="middle">DirWatcher · chokidar depth 0</text>
+      <rect class="box" x="390" y="428" width="300" height="44" rx="6"/><text x="540" y="455" text-anchor="middle">PtyManager · node-pty, scrollback</text>
+      <rect class="box" x="390" y="484" width="300" height="44" rx="6" stroke-dasharray="5 3"/><text x="540" y="511" text-anchor="middle">static web build · SPA (server side)</text>
+
+      <!-- os -->
+      <rect class="box" x="780" y="170" width="180" height="62" rx="6"/><text x="870" y="196" text-anchor="middle">workspace files</text><text class="t-small" x="870" y="214" text-anchor="middle">WORKSPACE_ROOT</text>
+      <rect class="box" x="780" y="250" width="180" height="44" rx="6"/><text x="870" y="277" text-anchor="middle">rg · git · tar</text>
+      <rect class="box" x="780" y="372" width="180" height="44" rx="6"/><text x="870" y="399" text-anchor="middle">inotify</text>
+      <rect class="box" x="780" y="428" width="180" height="44" rx="6"/><text x="870" y="455" text-anchor="middle">PTY login shells</text>
+
+      <!-- browser <-> server -->
+      <line class="msg hot" x1="300" y1="210" x2="390" y2="210" marker-end="url(#arch-h)"/>
+      <text class="hot-text" x="345" y="202" text-anchor="middle">HTTPS /api</text>
+      <line class="msg hot" x1="300" y1="338" x2="390" y2="338" marker-start="url(#arch-h)" marker-end="url(#arch-h)"/>
+      <text class="hot-text" x="345" y="330" text-anchor="middle">WSS /ws</text>
+      <line class="msg" x1="300" y1="450" x2="390" y2="500" marker-end="url(#arch-a)"/>
+      <text class="t-small" x="352" y="466" text-anchor="middle">shell</text>
+
+      <!-- inside server -->
+      <line class="alt" x1="380" y1="174" x2="700" y2="174"/>
+      <text class="t-small hot-text" x="696" y="170" text-anchor="end">server ↑ · unix socket · ↓ workspace host</text>
+      <line class="msg" x1="540" y1="160" x2="540" y2="188" marker-end="url(#arch-a)"/>
+      <line class="msg" x1="540" y1="232" x2="540" y2="244" marker-end="url(#arch-a)"/>
+      <line class="msg" x1="540" y1="360" x2="540" y2="372" marker-end="url(#arch-a)"/>
+      <line class="msg" x1="700" y1="338" x2="700" y2="450" />
+      <line class="msg" x1="700" y1="450" x2="690" y2="450" marker-end="url(#arch-a)"/>
+
+      <!-- server <-> os -->
+      <line class="msg" x1="690" y1="200" x2="780" y2="196" marker-end="url(#arch-a)"/>
+      <text class="t-small" x="735" y="190" text-anchor="middle">read/write</text>
+      <line class="msg" x1="690" y1="222" x2="780" y2="270" marker-end="url(#arch-a)"/>
+      <text class="t-small" x="732" y="262" text-anchor="middle">spawn</text>
+      <line class="msg" x1="780" y1="394" x2="690" y2="394" marker-end="url(#arch-a)"/>
+      <text class="t-small" x="735" y="386" text-anchor="middle">events</text>
+      <line class="msg" x1="690" y1="450" x2="780" y2="450" marker-start="url(#arch-a)" marker-end="url(#arch-a)"/>
+      <text class="t-small" x="735" y="442" text-anchor="middle">I/O</text>
+    </svg>
+    <figcaption>Every request passes the auth hook first. Above the dashed line is the server, which holds the secrets and also serves the static web build (dashed box). Below it is the workspace host. When the two are split, the server proxies <code>/api/*</code> and tunnels <code>/ws</code> to the host over a unix socket, without the cookie. File paths always go through PathGuard. The WebSocket hub fans out to the directory watcher and the PTY manager. The service worker serves only the app shell; it never touches <code>/api</code> or <code>/ws</code>.</figcaption>
+  </figure>
+
+  <h3>Deployment</h3>
+  <p>Two supported setups. In both, MindXYZ listens only where the proxy can reach it, the proxy terminates HTTPS, and the server and the workspace host run separately, so terminals never share a user, a process list or a settings file with the secrets.</p>
+  <figure>
+    <svg viewBox="0 0 960 370" role="img" aria-label="Deployment. Docker Compose: the browser reaches Caddy over HTTPS and WSS; Caddy proxies to the mindxyz server container on port 3000, which is not published and holds the secrets; it talks over a unix socket on a shared volume to the workspace container, which runs the terminals as node, mounts the workspace and the home volume, and has no secrets. systemd: a host proxy forwards to mindxyz.service, running as mindxyz-srv with the secrets file at 0600 root:root, which talks over /run/mindxyz to mindxyz-host.service, running as mindxyz with the workspace.">
+      <defs>
+        <marker id="dp-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker>
+        <marker id="dp-h" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="hot-fill"/></marker>
+      </defs>
+      <text class="t-title" x="10" y="24">Docker Compose (deploy/docker-compose.yml)</text>
+      <rect class="box" x="10" y="40" width="150" height="56" rx="6"/><text x="85" y="64" text-anchor="middle">Browser</text><text class="t-small" x="85" y="82" text-anchor="middle">desktop · phone</text>
+      <rect class="box" x="230" y="40" width="200" height="56" rx="6"/><text x="330" y="64" text-anchor="middle">caddy</text><text class="t-small" x="330" y="82" text-anchor="middle">TLS, HSTS · :80 → 308</text>
+      <rect class="box" x="480" y="40" width="200" height="56" rx="6"/><text x="580" y="64" text-anchor="middle">mindxyz (server)</text><text class="t-small" x="580" y="82" text-anchor="middle">secrets · :3000 · no workspace</text>
+      <rect class="box" x="760" y="40" width="190" height="56" rx="6"/><text x="855" y="64" text-anchor="middle">workspace (host)</text><text class="t-small" x="855" y="82" text-anchor="middle">node · terminals · no secrets</text>
+      <line class="msg hot" x1="160" y1="68" x2="230" y2="68" marker-start="url(#dp-h)" marker-end="url(#dp-h)"/><text class="hot-text" x="195" y="60" text-anchor="middle">:443</text>
+      <line class="msg" x1="430" y1="68" x2="480" y2="68" marker-end="url(#dp-a)"/><text class="t-small" x="455" y="60" text-anchor="middle">:3000</text>
+      <line class="msg hot" x1="680" y1="68" x2="760" y2="68" marker-end="url(#dp-h)"/><text class="hot-text" x="720" y="60" text-anchor="middle">socket</text>
+      <rect class="box" x="255" y="130" width="150" height="44" rx="6"/><text x="330" y="150" text-anchor="middle">caddy-data</text><text class="t-small" x="330" y="166" text-anchor="middle">certificates</text>
+      <rect class="box" x="480" y="130" width="140" height="44" rx="6"/><text x="550" y="150" text-anchor="middle">mindxyz-data</text><text class="t-small" x="550" y="166" text-anchor="middle">session state</text>
+      <rect class="box" x="640" y="130" width="140" height="44" rx="6"/><text x="710" y="150" text-anchor="middle">mindxyz-run</text><text class="t-small" x="710" y="166" text-anchor="middle">host.sock</text>
+      <rect class="box" x="800" y="130" width="70" height="44" rx="6"/><text x="835" y="150" text-anchor="middle">bind</text><text class="t-small" x="835" y="166" text-anchor="middle">workspace</text>
+      <rect class="box" x="880" y="130" width="70" height="44" rx="6"/><text x="915" y="150" text-anchor="middle">home</text><text class="t-small" x="915" y="166" text-anchor="middle">volume</text>
+      <line class="msg" x1="330" y1="96" x2="330" y2="130"/>
+      <line class="msg" x1="550" y1="96" x2="550" y2="130"/>
+      <line class="msg" x1="640" y1="96" x2="700" y2="130"/>
+      <line class="msg" x1="800" y1="96" x2="720" y2="130"/>
+      <line class="msg" x1="835" y1="96" x2="835" y2="130"/>
+      <line class="msg" x1="905" y1="96" x2="915" y2="130"/>
+
+      <text class="t-title" x="10" y="218">systemd (deploy/install.sh)</text>
+      <rect class="box" x="10" y="234" width="150" height="56" rx="6"/><text x="85" y="258" text-anchor="middle">Browser</text><text class="t-small" x="85" y="276" text-anchor="middle">desktop · phone</text>
+      <rect class="box" x="230" y="234" width="200" height="56" rx="6"/><text x="330" y="258" text-anchor="middle">Caddy or nginx</text><text class="t-small" x="330" y="276" text-anchor="middle">on the host</text>
+      <rect class="box" x="480" y="234" width="200" height="56" rx="6"/><text x="580" y="258" text-anchor="middle">mindxyz.service</text><text class="t-small" x="580" y="276" text-anchor="middle">User=mindxyz-srv · :3000</text>
+      <rect class="box" x="760" y="234" width="190" height="56" rx="6"/><text x="855" y="258" text-anchor="middle">mindxyz-host.service</text><text class="t-small" x="855" y="276" text-anchor="middle">User=mindxyz · terminals</text>
+      <line class="msg hot" x1="160" y1="262" x2="230" y2="262" marker-start="url(#dp-h)" marker-end="url(#dp-h)"/><text class="hot-text" x="195" y="254" text-anchor="middle">:443</text>
+      <line class="msg" x1="430" y1="262" x2="480" y2="262" marker-end="url(#dp-a)"/><text class="t-small" x="455" y="254" text-anchor="middle">loopback</text>
+      <line class="msg hot" x1="680" y1="262" x2="760" y2="262" marker-end="url(#dp-h)"/><text class="hot-text" x="720" y="254" text-anchor="middle">/run/mindxyz</text>
+      <rect class="box" x="230" y="320" width="230" height="44" rx="6"/><text x="345" y="340" text-anchor="middle">/opt/mindxyz/current</text><text class="t-small" x="345" y="356" text-anchor="middle">→ releases/&lt;ts&gt; · root-owned</text>
+      <rect class="box" x="480" y="320" width="200" height="44" rx="6"/><text x="580" y="340" text-anchor="middle">/etc/mindxyz/mindxyz.env</text><text class="t-small" x="580" y="356" text-anchor="middle">secrets · 0600 root:root</text>
+      <rect class="box" x="760" y="320" width="190" height="44" rx="6"/><text x="855" y="340" text-anchor="middle">/srv/mindxyz/workspace</text><text class="t-small" x="855" y="356" text-anchor="middle">+ workspace.env (no secrets)</text>
+      <line class="msg" x1="500" y1="290" x2="400" y2="320"/>
+      <line class="msg" x1="580" y1="290" x2="580" y2="320"/>
+      <line class="msg" x1="855" y1="290" x2="855" y2="320"/>
+    </svg>
+    <figcaption>In both setups the server holds the secrets and never opens the workspace. The workspace host runs the terminals as an unprivileged user that cannot see the server's processes or read its settings. Docker: one image, two containers; port 3000 is not published on the host. The image is built in stages (pnpm build, then <code>pnpm deploy --prod</code>) on <code>node:26-bookworm-slim</code>, 1.12 GB with the default build tools for the terminals. systemd: two users (<code>mindxyz-srv</code> for the server, <code>mindxyz</code> for the terminals). Each run of <code>install.sh</code> builds a new timestamped release, switches <code>current</code> to it, keeps the last three, and resets the secrets file to 0600 root:root.</figcaption>
+  </figure>
+
+  <h3>Local run through Docker + Caddy (Phase 7)</h3>
+  <p>On the development machine, MindXYZ now runs through the same Docker + Caddy stack a real server uses, instead of plain <code>pnpm start</code>. One script drives it, and a Windows browser reaches it at <code>https://localhost</code>.</p>
+  <figure>
+    <svg viewBox="0 0 960 310" role="img" aria-label="Local run. A Windows browser reaches https://localhost; WSL forwards localhost to the Caddy container on port 443, which uses its own local certificate authority and proxies to the mindxyz server container on port 3000, which passes workspace requests to the workspace container. The workspace container mounts ~/projects as /workspace. scripts/docker-local.sh builds the image, creates ~/.config/mindxyz/local.env once, starts the stack and waits for the health check. The cert command exports Caddy's root certificate so Windows can trust it.">
+      <defs>
+        <marker id="lc-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker>
+        <marker id="lc-h" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="hot-fill"/></marker>
+      </defs>
+      <rect class="box" x="10" y="40" width="170" height="56" rx="6"/><text x="95" y="64" text-anchor="middle">Windows browser</text><text class="t-small" x="95" y="82" text-anchor="middle">https://localhost</text>
+      <rect class="box" x="230" y="40" width="170" height="56" rx="6"/><text x="315" y="64" text-anchor="middle">WSL</text><text class="t-small" x="315" y="82" text-anchor="middle">localhost forwarding</text>
+      <rect class="box" x="450" y="40" width="200" height="56" rx="6"/><text x="550" y="64" text-anchor="middle">caddy</text><text class="t-small" x="550" y="82" text-anchor="middle">local CA · :80 → 308</text>
+      <rect class="box" x="720" y="40" width="230" height="56" rx="6"/><text x="835" y="64" text-anchor="middle">mindxyz + workspace</text><text class="t-small" x="835" y="82" text-anchor="middle">server :3000 · host (uid 1000)</text>
+      <line class="msg hot" x1="180" y1="68" x2="230" y2="68" marker-end="url(#lc-h)"/><text class="hot-text" x="205" y="60" text-anchor="middle">:443</text>
+      <line class="msg hot" x1="400" y1="68" x2="450" y2="68" marker-end="url(#lc-h)"/>
+      <line class="msg" x1="650" y1="68" x2="720" y2="68" marker-end="url(#lc-a)"/><text class="t-small" x="685" y="60" text-anchor="middle">:3000</text>
+      <rect class="box" x="450" y="140" width="200" height="44" rx="6"/><text x="550" y="160" text-anchor="middle">caddy-data</text><text class="t-small" x="550" y="176" text-anchor="middle">root.crt of the local CA</text>
+      <rect class="box" x="720" y="140" width="230" height="44" rx="6"/><text x="835" y="160" text-anchor="middle">~/projects → /workspace</text><text class="t-small" x="835" y="176" text-anchor="middle">bind mount: your real files</text>
+      <line class="msg" x1="550" y1="96" x2="550" y2="140"/>
+      <line class="msg" x1="835" y1="96" x2="835" y2="140"/>
+      <line class="ret" x1="450" y1="162" x2="95" y2="96" marker-end="url(#lc-a)"/>
+      <text class="t-small" x="250" y="174" text-anchor="middle">cert → certutil -user (optional)</text>
+      <rect class="note" x="10" y="216" width="940" height="84" rx="6"/>
+      <text class="t-title" x="24" y="238">scripts/docker-local.sh up</text>
+      <text x="24" y="262">1 build mindxyz:latest</text><text class="t-small" x="24" y="280">legacy builder if no buildx</text>
+      <text x="260" y="262">2 ~/.config/mindxyz/local.env</text><text class="t-small" x="260" y="280">once, 600, outside the workspace</text>
+      <text x="500" y="262">3 compose up -d --no-build</text><text class="t-small" x="500" y="280">restart: unless-stopped</text>
+      <text x="730" y="262">4 wait for health</text><text class="t-small" x="730" y="280">container, then /api/health</text>
+    </svg>
+    <figcaption>The workspace is the real <code>~/projects</code> folder, so the repo appears inside the IDE as <code>/workspace/mindxyz</code>, and changes made in the IDE's terminals change real files. That is why the settings file moved out of the repo in Phase 8 (R1): <code>deploy/.env</code> was visible from inside the IDE. Other commands: <code>restart</code> (server only; terminals keep running), <code>rotate</code> (new secret and password), <code>check</code> (proves the terminals can't reach the secrets), <code>down</code> (keeps volumes), <code>logs [-f]</code>, <code>status</code> and <code>cert</code>.</figcaption>
+  </figure>
+</section>
+
+<!-- 03 -->
+<section id="packages">
+  <h2><span class="num">04</span>Packages</h2>
+  <p>A pnpm monorepo with three packages. <code>@mindxyz/shared</code> has no build step: Vite and tsx read its TypeScript directly, and tsup bundles it into the server.</p>
+  <p><strong>Why three packages:</strong> the browser and the server must agree on every message shape. Putting those shapes in <code>shared</code> means one definition is used by both sides, so a change that breaks the other side fails the type check instead of failing at run time. Beside the packages, <code>deploy/</code> holds the Docker, Caddy, nginx and systemd files (Phase 6) and <code>scripts/docker-local.sh</code> runs the local stack (Phase 7).</p>
+  <div class="two">
+    <div class="card">
+      <h3>packages/shared</h3>
+      <ul class="tight">
+        <li><code>protocol.ts</code>: zod unions for every WebSocket message, plus <code>parseClientMessage</code> and <code>parseServerMessage</code>.</li>
+        <li><code>fs-types.ts</code>: <code>FsEntry</code>, <code>FileContent</code> and the request schemas. Text files are limited to 5 MB.</li>
+        <li><code>features.ts</code>: types for search, tasks and git status.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>packages/server</h3>
+      <ul class="tight">
+        <li><code>config.ts</code>: settings from the environment, validated with zod. The server refuses to start in production without secrets; the workspace host refuses to start <em>with</em> them.</li>
+        <li><code>auth/</code>: argon2id password check, signed session cookie with a generation number (<code>sessionStore.ts</code>), onRequest guard, "log out other devices".</li>
+        <li><code>fs/</code>: <code>pathGuard</code>, <code>routes</code> (list, read, atomic write with a content-hash etag), <code>transfer</code> (upload, download, raw), <code>watcher</code> (reports a watch-limit failure).</li>
+        <li><code>search/</code>: fuzzy ranking, ripgrep routes. <code>tasks/detect.ts</code>, <code>git/status.ts</code>.</li>
+        <li><code>terminal/ptyManager.ts</code>, <code>ws.ts</code> (WebSocket hub), <code>workspace.ts</code> (mounts all of the above).</li>
+        <li><code>app.ts</code> + <code>index.ts</code>: the server (CSP, auth, static files, and <code>proxy.ts</code> to the host). <code>host-app.ts</code> + <code>host.ts</code>: the workspace host on a unix socket.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>packages/web</h3>
+      <ul class="tight">
+        <li><code>store.ts</code>, <code>settings.ts</code>, <code>git.ts</code>: zustand stores. <code>sync.ts</code> owns the socket.</li>
+        <li><code>editor/</code>: one shared <code>EditorView</code>, a separate <code>EditorState</code> per tab, languages loaded on demand.</li>
+        <li><code>terminal/</code>: xterm.js tabs, mobile key bar, touch scrolling, text sheet.</li>
+        <li><code>explorer/</code>, <code>palette/</code>, <code>search/</code>, <code>settings/</code>, <code>ui/</code> (dialogs, menus, overlay registry).</li>
+        <li><code>pwa.ts</code>, <code>mobileHistory.ts</code>, <code>pwa/</code> (service worker template and Vite plugin).</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- 04 -->
+<section id="stack">
+  <h2><span class="num">05</span>Tech stack</h2>
+  <p>Four decisions were fixed before any code: a <strong>Node.js + TypeScript</strong> server, the <strong>CodeMirror 6</strong> editor, a <strong>single owner</strong>, and deployment with <strong>both Docker Compose and systemd</strong>. Everything below follows from those. Where the build differs from the first plan, the row says what changed and why.</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Layer</th><th>Choice · version</th><th>What it is</th><th>Why MindXYZ uses it</th></tr></thead>
+      <tbody>
+        <tr><td>Dev machine</td><td>WSL 2 · Ubuntu</td><td>Linux running inside Windows.</td><td>The server targets Linux (PTYs, inotify, systemd). The repo lives in <code>~/projects/mindxyz</code>, not under <code>/mnt/c</code>, because Windows drives make pnpm slow and file watching unreliable.</td></tr>
+        <tr><td>Runtime</td><td>Node.js <span class="mono">26.13</span></td><td>Runs JavaScript and TypeScript outside the browser.</td><td>One language on both sides, and node-pty is the most mature PTY library. <em>Changed:</em> the plan said Node 22; 26 is the current LTS. It came from the official tarball, checked against nodejs.org's SHA-256 list, because piping nvm's install script into a shell was blocked.</td></tr>
+        <tr><td>Packages</td><td>pnpm workspaces <span class="mono">12.16</span></td><td>Installs libraries and links the three local packages together.</td><td>Fast, strict about undeclared dependencies, and <code>pnpm deploy --prod</code> produces a clean production folder for Docker and install.sh. Node 25+ no longer ships corepack, so pnpm is installed with npm. pnpm 12 blocks install scripts by default; esbuild is allowed in <code>pnpm-workspace.yaml</code>.</td></tr>
+        <tr><td>Language</td><td>TypeScript <span class="mono">6.0</span></td><td>JavaScript with types checked before it runs.</td><td>The shared message types catch mismatches between browser and server at build time. <em>Pinned to 6.0</em> because the install picked up 7, which typescript-eslint didn't support yet.</td></tr>
+        <tr><td>HTTP server</td><td>Fastify <span class="mono">5.12</span> + helmet, cookie, rate-limit, multipart, static</td><td>A web framework: routes, hooks and plugins.</td><td>Fast, and its <code>onRequest</code> hook lets one auth check guard every route, including the WebSocket upgrade. The plugins cover security headers and CSP, cookies, the login limit, uploads, and serving the built web app.</td></tr>
+        <tr><td>Realtime</td><td>@fastify/websocket <span class="mono">11.3</span> (ws <span class="mono">8.22</span>)</td><td>WebSocket support for Fastify.</td><td>One JSON socket per browser tab carries terminal I/O, file events and the session list. The first plan sketched a separate channel per terminal; one socket means one auth check, one reconnect path and one message schema.</td></tr>
+        <tr><td>Terminals</td><td>node-pty <span class="mono">1.1</span></td><td>Creates real pseudo-terminals from Node.</td><td>Real PTYs make colours, resizing, Ctrl+C, <code>vim</code> and <code>top</code> work. It is a native module, so builds need <code>python3 make g++</code>; that is why the Docker build stage installs them.</td></tr>
+        <tr><td>File watching</td><td>chokidar <span class="mono">6.0</span></td><td>Cross-platform file change events (inotify on Linux).</td><td>Watches only the folders on screen, one level deep, shared between clients by reference count, so <code>node_modules</code> costs nothing until you open it.</td></tr>
+        <tr><td>Validation</td><td>zod <span class="mono">4.6</span></td><td>Schemas that check data shapes at run time and give TypeScript types.</td><td>One schema checks a REST body or a WebSocket message on the server and types it in the browser.</td></tr>
+        <tr><td>Passwords</td><td>@node-rs/argon2 <span class="mono">2.2</span> (argon2id)</td><td>A deliberately slow password hash.</td><td>Slow hashing makes guessing expensive. This package ships prebuilt binaries, so there is nothing to compile (the plan named the <code>argon2</code> package).</td></tr>
+        <tr><td>Search</td><td>ripgrep (<code>rg --json</code>), system binary</td><td>A fast command-line search tool.</td><td>Honours <code>.gitignore</code> and streams JSON results that can be parsed. MindXYZ runs the system <code>rg</code> (<code>RG_PATH</code> to change it) instead of the bundled <code>@vscode/ripgrep</code> the plan named; the Docker image and install.sh provide it.</td></tr>
+        <tr><td>Git and archives</td><td><code>git</code> CLI · <code>tar</code></td><td>The standard tools, run as child processes.</td><td>Git status comes from <code>git status --porcelain</code>, which every git version supports. Folders download as <code>.tar.gz</code> made by <code>tar</code> (the plan said zip). Git is status only; the planned diff and commit panel was left for later.</td></tr>
+        <tr><td>Web build</td><td>Vite <span class="mono">8.3</span> (Rolldown)</td><td>Dev server with instant reload, and the production bundler.</td><td>In dev it proxies <code>/api</code> and <code>/ws</code> to the server on :3000. In production it splits React, CodeMirror and xterm into chunks that stay cached across updates (the app chunk went from 744 KB to 160 KB in Phase 5). A small plugin of its own, <code>pwa/plugin.ts</code>, writes <code>sw.js</code> with a precache list and a version hashed from every cached file, in place of the <code>vite-plugin-pwa</code> the plan named.</td></tr>
+        <tr><td>UI</td><td>React <span class="mono">19.3</span> · zustand <span class="mono">5.0</span></td><td>React builds the interface from components; zustand holds shared state.</td><td>zustand stores can be called from code outside React, such as the socket handler in <code>sync.ts</code>, without extra wiring.</td></tr>
+        <tr><td>Editor</td><td>CodeMirror 6 + lang-* and legacy modes</td><td>A browser code editor built from small modules.</td><td>Chosen up front over Monaco (VS Code's editor) because it is light and works well on touch screens. Each language loads only when a file needs it; legacy modes cover TOML, Dockerfile, Groovy and CMake.</td></tr>
+        <tr><td>Terminal UI</td><td>@xterm/xterm <span class="mono">6.0</span> + fit, web-links</td><td>The standard terminal emulator for the browser.</td><td>Renders what the PTY sends. It has no touch scrolling, so MindXYZ adds swipe scrolling and a selectable text sheet for phones.</td></tr>
+        <tr><td>Server bundle</td><td>tsup <span class="mono">9.0</span> (dev: tsx <span class="mono">4.23</span> watch)</td><td>tsup bundles TypeScript for Node; tsx runs it directly in dev.</td><td>Bundles the shared package in, so production needs no build tools. Since Phase 6 it also builds <code>dist/hash-password.js</code>, because production has no tsx; since Phase 8, <code>dist/host.js</code>, the workspace host. node-pty stays external because it is native.</td></tr>
+        <tr><td>Quality</td><td>ESLint <span class="mono">10.14</span> · Prettier <span class="mono">3.9</span> · Vitest <span class="mono">5.1</span></td><td>Linting, formatting and tests.</td><td>One <code>vitest run</code> covers all three packages; server tests start real Fastify instances, PTYs and sockets.</td></tr>
+        <tr><td>Browser checks</td><td>Headless Edge over the DevTools protocol</td><td>Driving a real browser from a script.</td><td>The plan named Playwright. The checks instead drive the Edge already on the Windows machine from PowerShell scripts, at desktop and phone sizes.</td></tr>
+        <tr><td>Container</td><td>Docker <span class="mono">29</span> · Compose <span class="mono">2.40</span> · <code>node:26-bookworm-slim</code> · tini</td><td>Packages the app and its tools into an image.</td><td>One image, two containers: <code>mindxyz</code> (the server, with the secrets) and <code>workspace</code> (terminals as uid 1000 with git, ripgrep, pnpm and build tools, no secrets). tini runs as PID 1 so the shells' finished child processes get cleaned up; Phase 8 removed Compose's <code>init: true</code>, which had pushed tini off PID 1. Ubuntu's <code>docker.io</code> lacks buildx, so builds fall back to <code>DOCKER_BUILDKIT=0</code>.</td></tr>
+        <tr><td>HTTPS proxy</td><td>Caddy <span class="mono">2</span> (compose), Caddy or nginx examples for hosts</td><td>A web server that gets certificates by itself.</td><td>Automatic HTTPS, proxies WebSockets, and keeps the <code>Host</code> header the Origin check needs. For <code>localhost</code> it uses its own local certificate authority.</td></tr>
+        <tr><td>Bare metal</td><td>two systemd units + <code>deploy/install.sh</code></td><td>Runs MindXYZ as Linux services without Docker.</td><td><code>mindxyz-host.service</code> as the <code>mindxyz</code> terminal user and <code>mindxyz.service</code> as <code>mindxyz-srv</code> with <code>ProtectProc=invisible</code>. Secrets file 0600 root:root, root-owned app files, timestamped releases, upgrade and rollback by re-running.</td></tr>
+        <tr><td>Local run</td><td><code>scripts/docker-local.sh</code> (bash)</td><td>A wrapper around the Docker stack for one machine.</td><td>Phase 7: the same image and Caddy setup as production, at <code>https://localhost</code>, so local testing matches a real deploy.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- 06 -->
+<section id="running">
+  <h2><span class="num">06</span>Running it</h2>
+  <p>There are three ways to run MindXYZ. Use development mode to change the code, the local stack to see it exactly as a server would run it, and one of the deploy setups for a real server. All commands run in Linux (WSL on this machine), from the repo root.</p>
+  <div class="two">
+    <div class="card">
+      <h3>1 · Development</h3>
+      <pre class="cmd">pnpm install
+pnpm hash-password   <span class="c"># prints AUTH_PASSWORD_HASH=...</span>
+cp .env.example ~/.config/mindxyz/dev.env
+                     <span class="c"># paste the hash and a SESSION_SECRET</span>
+pnpm dev             <span class="c"># server :3000, Vite :5173</span></pre>
+      <p>Open <code>http://localhost:5173</code>. Vite reloads the page as you edit and passes <code>/api</code> and <code>/ws</code> to the server. No service worker in this mode. Everything runs in one process, so the settings file lives outside the workspace (E1).</p>
+    </div>
+    <div class="card">
+      <h3>2 · Local stack (Phase 7)</h3>
+      <pre class="cmd">scripts/docker-local.sh up        <span class="c"># build, settings once, start</span>
+scripts/docker-local.sh restart   <span class="c"># server only</span>
+scripts/docker-local.sh rotate    <span class="c"># new secret + password</span>
+scripts/docker-local.sh check     <span class="c"># secrets out of reach?</span>
+scripts/docker-local.sh down      <span class="c"># volumes are kept</span>
+scripts/docker-local.sh cert      <span class="c"># export Caddy's CA</span></pre>
+      <p>Open <code>https://localhost</code>. The first <code>up</code> asks for a password (or reads <code>MINDXYZ_PASSWORD</code>, or generates one with <code>--random-password</code>) and writes <code>~/.config/mindxyz/local.env</code>. It keeps running until <code>down</code>.</p>
+    </div>
+    <div class="card">
+      <h3>3 · A real server (Phase 6)</h3>
+      <pre class="cmd"><span class="c"># Docker Compose + Caddy; settings outside the workspace</span>
+cp deploy/.env.example ~/.config/mindxyz/mindxyz.env
+docker compose -f deploy/docker-compose.yml \
+  --env-file ~/.config/mindxyz/mindxyz.env up -d
+<span class="c"># or systemd, without Docker</span>
+sudo ./deploy/install.sh --install-deps</pre>
+      <p>Both put HTTPS in front and split the server from the workspace host, so terminals run as an unprivileged user that can't reach the secrets. The README's Deploy section has every step.</p>
+    </div>
+  </div>
+  <h3>Everyday commands</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Command</th><th>What it does</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">pnpm test</td><td>Runs all 165 Vitest tests across the three packages.</td></tr>
+        <tr><td class="mono">pnpm typecheck</td><td>Checks types in every package with <code>tsc</code>.</td></tr>
+        <tr><td class="mono">pnpm lint · pnpm format</td><td>ESLint and Prettier.</td></tr>
+        <tr><td class="mono">pnpm build</td><td>Builds <code>packages/web/dist</code> and <code>packages/server/dist</code>.</td></tr>
+        <tr><td class="mono">pnpm start</td><td>Runs the built server, which also serves the web build.</td></tr>
+        <tr><td class="mono">pnpm -F @mindxyz/web icons</td><td>Regenerates the PNG app icons.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <h3>Settings (environment variables)</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Variable</th><th>Default</th><th>What it controls</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">WORKSPACE_ROOT</td><td>folder pnpm runs from</td><td>The only folder the file API can reach, symlinks included.</td></tr>
+        <tr><td class="mono">AUTH_PASSWORD_HASH</td><td>required in production</td><td>The argon2id hash of the login password. Changing it logs everyone out.</td></tr>
+        <tr><td class="mono">SESSION_SECRET</td><td>random per start in dev</td><td>Signs session cookies; at least 32 characters. Rotating it logs everyone out.</td></tr>
+        <tr><td class="mono">HOST · PORT</td><td class="mono">127.0.0.1 · 3000</td><td>Where the server listens. Keep it on 127.0.0.1 behind a proxy.</td></tr>
+        <tr><td class="mono">COOKIE_SECURE</td><td>true in production</td><td>Secure <code>__Host-</code> cookie. Set false only for plain-HTTP testing.</td></tr>
+        <tr><td class="mono">TRUST_PROXY</td><td class="mono">loopback,uniquelocal</td><td>Which proxies may set the client address used by the login limit.</td></tr>
+        <tr><td class="mono">SHELL</td><td>$SHELL, else /bin/bash</td><td>The shell terminals start, as a login shell.</td></tr>
+        <tr><td class="mono">TERMINAL_IDLE_HOURS · MAX_TERMINALS</td><td class="mono">24 · 20</td><td>When unwatched terminals are killed, and how many may run.</td></tr>
+        <tr><td class="mono">MAX_UPLOAD_MB · RG_PATH</td><td class="mono">100 · rg</td><td>Largest upload, and which ripgrep binary to run.</td></tr>
+        <tr><td class="mono">HOST_SOCKET</td><td>unset (one process)</td><td>Unix socket of the workspace host. The server connects to it; <code>dist/host.js</code> listens on it.</td></tr>
+        <tr><td class="mono">DATA_DIR</td><td class="mono">~/.local/state/mindxyz</td><td>Server state: the session generation behind "Log out other devices". Must survive restarts.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- 07 -->
+<section id="history">
+  <h2><span class="num">07</span>Phases 1–8</h2>
+  <p>MindXYZ was built in phases, each one usable and tested before the next began. The first plan set six phases. Phase 7 was added afterwards to run the deploy stack locally, and Phase 8 to fix the eight findings of the architecture review (R1–R8). For each phase: what it set out to do, what was built, why it was built that way, what changed from the plan, and what testing caught.</p>
+  <figure>
+    <div class="growth" role="img" aria-label="Automated tests after each phase: 21, 86, 103, 132, 141, 145, 145, 165.">
+      <div><b>21</b><i style="height:15px"></i><span>P1</span></div>
+      <div><b>86</b><i style="height:63px"></i><span>P2</span></div>
+      <div><b>103</b><i style="height:75px"></i><span>P3</span></div>
+      <div><b>132</b><i style="height:96px"></i><span>P4</span></div>
+      <div><b>141</b><i style="height:103px"></i><span>P5</span></div>
+      <div><b>145</b><i style="height:105px"></i><span>P6</span></div>
+      <div><b>145</b><i style="height:105px"></i><span>P7</span></div>
+      <div><b>165</b><i style="height:120px"></i><span>P8</span></div>
+    </div>
+    <figcaption>Unit and integration tests passing at the end of each phase. Browser checks came on top: 25 in Phase 4, 27 more in Phase 5, then deploy checks through Docker and install.sh in Phases 6 to 8. Phase 7 changed no app code, so the count stayed at 145; Phase 8 added 20.</figcaption>
+  </figure>
+
+  <ol class="phases">
+    <li id="phase-1">
+      <div class="ph-head"><span class="ph-num">Phase 1</span><h3>Project skeleton</h3><span class="ph-meta">21 tests</span></div>
+      <p class="ph-goal">Goal: a monorepo that builds, tests and serves an empty screen, with the safety basics in place from the first day.</p>
+      <div class="ph-grid">
+        <div><h4>Built</h4><ul>
+          <li>The pnpm monorepo, strict TypeScript, ESLint and Prettier.</li>
+          <li><code>shared/protocol.ts</code> with <code>ping</code>/<code>pong</code>; the terminal and file-change messages declared ahead of time.</li>
+          <li><code>config.ts</code>: settings checked with zod.</li>
+          <li>Fastify with helmet's CSP, <code>/api/health</code>, and <code>/ws</code> answering pings.</li>
+          <li>Production serves the built app, with a JSON 404 for unknown API routes.</li>
+          <li>A reconnecting WebSocket client with backoff, and a placeholder layout that switches to one pane under 768px.</li>
+        </ul></div>
+        <div><h4>Why this way</h4><ul>
+          <li><b>WSL, repo in the Linux home folder:</b> the server targets Linux, and Windows drives make pnpm slow and file watching unreliable.</li>
+          <li><b>Messages declared early:</b> later phases add behaviour without changing the contract both sides depend on.</li>
+          <li><b>Refuses to start without secrets in production:</b> a misconfigured server never runs unprotected.</li>
+          <li><b>Origin check on <code>/ws</code> from the start:</b> other websites can't open a socket with your login.</li>
+        </ul></div>
+        <div><h4>Changed from the plan</h4><ul>
+          <li><b>Node 26 instead of 22:</b> it is the current LTS.</li>
+          <li><b>pnpm installed with npm:</b> Node 25 and later no longer include corepack.</li>
+          <li><b>Node from the official tarball, not nvm:</b> piping nvm's install script into a shell was blocked, so the download was checked against nodejs.org's SHA-256 list.</li>
+          <li><b>TypeScript pinned to 6.0:</b> typescript-eslint didn't support 7 yet.</li>
+          <li><b>esbuild allowed to run its install step:</b> pnpm 12 blocks install scripts by default.</li>
+        </ul></div>
+      </div>
+    </li>
+
+    <li id="phase-2">
+      <div class="ph-head"><span class="ph-num">Phase 2</span><h3>Login, files and the editor</h3><span class="ph-meta">86 tests</span></div>
+      <p class="ph-goal">Goal: log in, browse the workspace, and edit files safely, even when something else changes them.</p>
+      <div class="ph-grid">
+        <div><h4>Built</h4><ul>
+          <li>argon2id login, limited to 5 attempts per minute per IP.</li>
+          <li>A signed session cookie that lasts 7 days.</li>
+          <li>The CSRF header and Origin checks.</li>
+          <li>PathGuard, and file routes to list, read, write, create, rename and delete.</li>
+          <li>Atomic saves that keep permissions, CRLF line endings and in-workspace symlinks.</li>
+          <li>etag conflict detection with a Reload / Overwrite banner.</li>
+          <li>Live folder updates. Explorer menus: right-click on desktop, long-press bottom sheet on phones.</li>
+          <li>CodeMirror tabs with their own undo history, languages loaded on demand, and tabs restored after reload.</li>
+        </ul></div>
+        <div><h4>Why this way</h4><ul>
+          <li><b>Stateless cookie</b> (expiry + password fingerprint + HMAC): a restart doesn't log you out, and changing the password logs everyone out.</li>
+          <li><b>Temp file then rename:</b> a crash never leaves half a file.</li>
+          <li><b>etags instead of locks:</b> files also change from terminals and git, which can't take a lock.</li>
+          <li><b>Watch only the folders on screen:</b> huge folders like <code>node_modules</code> cost nothing until opened.</li>
+          <li><b>One editor view, one state per tab:</b> light, and each tab keeps its cursor and undo history.</li>
+          <li><b>Expired login keeps unsaved edits:</b> the login screen appears over the editor instead of replacing it.</li>
+        </ul></div>
+        <div><h4>Found while testing</h4><ul>
+          <li>External changes never reached the browser when only the top-level folder was expanded: the client thought it was already watching it. Fixed, with a browser check.</li>
+          <li>Left for later: large folders render every row; the main download was 744 KB (fixed in Phase 5).</li>
+        </ul></div>
+      </div>
+    </li>
+
+    <li id="phase-3">
+      <div class="ph-head"><span class="ph-num">Phase 3</span><h3>Terminals</h3><span class="ph-meta">103 tests · 20 new</span></div>
+      <p class="ph-goal">Goal: real shells in the browser that survive reconnects, on desktop and on a phone keyboard.</p>
+      <div class="ph-grid">
+        <div><h4>Built</h4><ul>
+          <li>PtyManager runs login shells, up to 20 at once.</li>
+          <li>Terminals belong to the server and keep running when the page closes. Every device sees the same list.</li>
+          <li>About 256 KB of scrollback replayed on reconnect.</li>
+          <li>Terminals no browser has attached for 24 hours are killed.</li>
+          <li>Output batched every 8 ms. The shell pauses above 1 MB of unsent data and resumes below 256 KB.</li>
+          <li>xterm.js tabs. Ctrl+C copies when text is selected, otherwise it interrupts. <em>Open in terminal</em> on folders.</li>
+          <li>Phone key bar with Esc, Tab, sticky Ctrl/Alt, arrows and Paste. The layout shrinks to stay above the on-screen keyboard.</li>
+        </ul></div>
+        <div><h4>Why this way</h4><ul>
+          <li><b>Login shells:</b> your <code>~/.profile</code> (PATH and so on) applies.</li>
+          <li><b>Server-owned terminals:</b> phone browsers suspend background tabs, so a build must not depend on the tab staying open.</li>
+          <li><b>Batching and pausing:</b> a flood like <code>yes</code> can't use up server memory or freeze the page.</li>
+          <li><b>Secrets removed from the shell's environment:</b> they aren't one <code>env</code> away. The security notes still say a determined user can find them.</li>
+          <li><b>Key bar buttons don't take focus:</b> the on-screen keyboard stays open.</li>
+        </ul></div>
+        <div><h4>Found while testing</h4><ul>
+          <li>One large burst of output could push nearly all scrollback out instead of only the oldest part. Fixed, with a test.</li>
+          <li>xterm's default stylesheet left a black strip under the last line. Fixed.</li>
+          <li>Known limit: when two devices share a terminal, the last one to resize sets its width.</li>
+        </ul></div>
+      </div>
+    </li>
+
+    <li id="phase-4">
+      <div class="ph-head"><span class="ph-num">Phase 4</span><h3>Productivity</h3><span class="ph-meta">132 tests · 25 browser checks</span></div>
+      <p class="ph-goal">Goal: the everyday IDE tools. Search, go to file, run tasks, move files in and out, and see git status.</p>
+      <div class="ph-grid">
+        <div><h4>Built</h4><ul>
+          <li>Search in files: ripgrep with case, whole-word, regex and include/exclude globs. Capped at 2,000 lines, 500 files or 15 s.</li>
+          <li>Go to file (Ctrl+P): fuzzy ranking, and <code>path:line:col</code> jumps.</li>
+          <li>Run task (Ctrl+Shift+B): npm/pnpm/yarn/bun scripts chosen by lockfile, Make, Gradle, Maven, Cargo, Go, Python, Compose and CMake, up to two folders deep.</li>
+          <li>Upload by drag-and-drop or menu (100 MB). Download files, or folders as <code>.tar.gz</code>. Image preview.</li>
+          <li>Git branch and file markers, refreshed on change and every 15 s. A settings dialog.</li>
+        </ul></div>
+        <div><h4>Why this way</h4><ul>
+          <li><b>Searches you replace are cancelled:</b> the server kills <code>rg</code> when the request closes.</li>
+          <li><b>Query passed after <code>-e</code>:</b> a query starting with "-" can't become an rg flag.</li>
+          <li><b>Byte offsets turned into character offsets:</b> highlights land correctly on non-ASCII lines.</li>
+          <li><b>Tasks run in a terminal:</b> you see the output and can press Ctrl+C.</li>
+          <li><b>SVG served with a sandbox CSP:</b> scripts inside an image can't run.</li>
+          <li><b>Ctrl+P stays the shell's key inside a terminal.</b></li>
+        </ul></div>
+        <div><h4>Changed from the plan</h4><ul>
+          <li><b>Git is status only.</b> The planned diff and commit panel is left for later; the terminal covers it.</li>
+          <li><b>Folders download as <code>.tar.gz</code></b> made by the system <code>tar</code>, not zip.</li>
+          <li><b>System <code>rg</code></b> instead of the bundled <code>@vscode/ripgrep</code>, with <code>RG_PATH</code> to choose another; a missing rg gives a clear 501.</li>
+        </ul></div>
+      </div>
+    </li>
+
+    <li id="phase-5">
+      <div class="ph-head"><span class="ph-num">Phase 5</span><h3>Mobile polish and installable app</h3><span class="ph-meta">141 tests · 27 browser checks</span></div>
+      <p class="ph-goal">Goal: make it feel like an app on a phone. Installable, quick to load, and usable with touch and the Back button.</p>
+      <div class="ph-grid">
+        <div><h4>Built</h4><ul>
+          <li>Manifest and icons, so it installs to the home screen.</li>
+          <li>A service worker that caches the app shell only. Page loads try the network for 4 s, then use the cache.</li>
+          <li>A "Can't reach the server" screen that retries every 5 s.</li>
+          <li>A <em>Reload</em> toast after a deploy.</li>
+          <li>The phone Back button closes dialogs, then goes to the previous view, then leaves.</li>
+          <li>Swipe to scroll the terminal, and a <em>Select</em> text sheet for copying.</li>
+          <li>Library chunks split out: the app chunk went from 744 KB to 160 KB.</li>
+        </ul></div>
+        <div><h4>Why this way</h4><ul>
+          <li><b>Never cache <code>/api</code> or <code>/ws</code>:</b> file contents and terminal output never sit in the browser cache.</li>
+          <li><b>Offer Reload instead of reloading:</b> unsaved edits are never thrown away by an update.</li>
+          <li><b>Own service-worker plugin:</b> the cache version is a hash of every cached file, so it changes exactly when they do.</li>
+          <li><b>One guard history entry, URL never changes:</b> Back works without a router.</li>
+          <li><b>A dialog closed by Back counts as Cancel:</b> Back on "Delete?" never deletes.</li>
+        </ul></div>
+        <div><h4>Found while testing</h4><ul>
+          <li>The update toast never appeared: the check ran while the old cache still existed. It now waits for <code>activated</code>.</li>
+          <li>A missing script was answered with the HTML page, which could get cached as a script. Missing files now get a 404.</li>
+          <li>The first update check after a server restart could fail. The page now also checks hourly and when it comes back on screen.</li>
+        </ul></div>
+      </div>
+    </li>
+
+    <li id="phase-6">
+      <div class="ph-head"><span class="ph-num">Phase 6</span><h3>Deployment</h3><span class="ph-meta">145 tests · Docker + install.sh checks</span></div>
+      <p class="ph-goal">Goal: run on a real server in two supported ways, Docker Compose with Caddy and a systemd service, both behind HTTPS.</p>
+      <div class="ph-grid">
+        <div><h4>Built</h4><ul>
+          <li><b>Server changes:</b> <code>TRUST_PROXY</code>; <code>hash-password</code> bundled into <code>dist/</code> with a <code>--raw</code> mode; <code>@mindxyz/shared</code> moved to dev dependencies.</li>
+          <li><b>Docker image:</b> three-stage build (build, deploy, runtime) running as uid 1000 under tini.</li>
+          <li><b>Compose stack:</b> Caddy in front, port 3000 not published, the workspace as a bind mount and the home folder as a volume.</li>
+          <li><b>systemd:</b> a hardened unit, plus <code>install.sh</code> (dependency check, checksum-verified Node, <code>mindxyz</code> user, timestamped releases with 3 kept, config written once, uninstall).</li>
+          <li><b>Host proxies:</b> Caddy and nginx examples.</li>
+          <li><b>README:</b> the deploy steps and security notes.</li>
+        </ul></div>
+        <div><h4>Why this way</h4><ul>
+          <li><b>Terminals as an unprivileged user:</b> <code>node</code> in Docker, <code>mindxyz</code> on systemd. A login is a shell, so it shouldn't be root.</li>
+          <li><b>uid 1000 in the container:</b> files created in the workspace belong to your user on the host.</li>
+          <li><b>tini as PID 1:</b> shells' finished child processes get cleaned up.</li>
+          <li><b>Root-owned releases:</b> the service user can't change the app it runs.</li>
+          <li><b>Config never overwritten:</b> upgrades keep your password and secret.</li>
+          <li><b>No <code>ProtectHome</code>:</b> the workspace may be under <code>/home</code>.</li>
+          <li><b>Never mount the Docker socket:</b> it would give every terminal root on the host.</li>
+        </ul></div>
+        <div><h4>Found while testing</h4><ul>
+          <li><b>Later corrected (Phase 8):</b> this phase left the systemd secrets file at 0640 root:mindxyz and terminals as the server's user (review findings R2 and R8).</li>
+          <li><b>Login limit bypass:</b> in production the server trusted <code>X-Forwarded-For</code> from anyone, so a directly exposed server could be fooled about the client's IP. It now trusts only loopback and private-network proxies.</li>
+          <li><b>Password hashing in production</b> needed tsx, a dev tool. It is now bundled.</li>
+          <li><b>Log noise:</b> the 30-second health check logged every time. Now suppressed.</li>
+          <li><b>Build failure:</b> Ubuntu's Docker lacks buildx, so builds use the legacy builder.</li>
+          <li><b>Not yet run:</b> the real systemd install as root.</li>
+        </ul></div>
+      </div>
+    </li>
+
+    <li id="phase-7">
+      <div class="ph-head"><span class="ph-num">Phase 7</span><h3>Local run through Docker + Caddy</h3><span class="ph-meta">145 tests · 9 stack checks</span></div>
+      <p class="ph-goal">Goal: stop running MindXYZ locally as plain Node on port 3000, and run the real deploy stack instead, at <code>https://localhost</code>.</p>
+      <div class="ph-grid">
+        <div><h4>Built</h4><ul>
+          <li><code>scripts/docker-local.sh</code> with <code>up</code> (default), <code>down</code>, <code>restart</code>, <code>logs [-f]</code>, <code>status</code> and <code>cert</code>.</li>
+          <li>The first <code>up</code> writes <code>deploy/.env</code> with <code>MINDXYZ_DOMAIN=localhost</code>, the workspace (default <code>~/projects</code>), a generated secret and the password hash, at mode 600.</li>
+          <li><code>up</code> builds the image, starts the stack, and waits for the container's health check and then for <code>https://localhost/api/health</code>.</li>
+          <li><code>.gitignore</code> now ignores <code>deploy/caddy-root.crt</code>, and the README has a "Run locally" section.</li>
+          <li>The stack was left running with <code>restart: unless-stopped</code>.</li>
+        </ul></div>
+        <div><h4>Why this way</h4><ul>
+          <li><b>Run locally what you deploy:</b> HTTPS-only <code>__Host-</code> cookies, proxy headers and the container user behave as they would on a server, so problems show up early.</li>
+          <li><b>Reuses the Phase 6 files unchanged:</b> one Dockerfile, compose file and Caddyfile to maintain.</li>
+          <li><b>Hashes with the image's own hasher</b> (<code>node /app/dist/hash-password.js --raw</code>): nothing extra on the host. The password goes in through stdin, so it never appears in the process list.</li>
+          <li><b>An existing <code>.env</code> is never changed:</b> re-running <code>up</code> can't lock you out.</li>
+          <li><b>Falls back to <code>DOCKER_BUILDKIT=0</code></b> when buildx is missing (the Phase 6 finding).</li>
+          <li><b><code>certutil -user</code></b> trusts Caddy's CA for your Windows user only, with no admin rights.</li>
+        </ul></div>
+        <div><h4>Verified</h4><ul>
+          <li><code>shellcheck</code> clean.</li>
+          <li>7/7 smoke checks over WSS through Caddy: the <code>__Host-</code> cookie, terminal user <code>node</code>, no secret in the shell, and <code>rg</code>, <code>git</code> and <code>node</code> present.</li>
+          <li>The repo is visible at <code>/workspace/mindxyz</code>.</li>
+          <li>From Windows: health check, HSTS, and :80 → 308.</li>
+          <li><code>restart</code> and <code>down</code>/<code>up</code> keep the home volume; a second <code>up</code> leaves <code>.env</code> alone.</li>
+          <li>Also: implementation plans are now appended per phase instead of replaced. Editing scripts over <code>\\wsl.localhost</code> drops their exec bit, so they need <code>chmod +x</code> again.</li>
+        </ul></div>
+      </div>
+    </li>
+
+    <li id="phase-8">
+      <div class="ph-head"><span class="ph-num">Phase 8</span><h3>Security fixes from the review (R1–R8)</h3><span class="ph-meta">165 tests · 20 new · live stack checks</span></div>
+      <p class="ph-goal">Goal: fix every finding of the <a href="#review">architecture review</a>, after checking each one in the code first, so that nothing the terminals run (a build script, a dependency, later an AI agent) can reach the login secrets.</p>
+      <div class="ph-grid">
+        <div><h4>Built</h4><ul>
+          <li><b>Server / workspace host split (R2, R3, R7):</b> <code>dist/host.js</code> runs files, search, git and terminals. <code>dist/index.js</code> keeps login, the secrets and the web app, and proxies <code>/api/*</code> and <code>/ws</code> over a unix socket. Docker: two containers. systemd: two units and two users.</li>
+          <li><b>Settings outside the workspace (R1, E1):</b> <code>~/.config/mindxyz/local.env</code> for the local stack, migrated automatically from <code>deploy/.env</code>; <code>~/.config/mindxyz/dev.env</code> for development. New <code>rotate</code> and <code>check</code> commands.</li>
+          <li><b>Secrets file 0600 root:root (R8):</b> enforced and verified by <code>install.sh</code> on every run.</li>
+          <li><b>Content-hash etags (R4)</b>, and saves to one file run one at a time.</li>
+          <li><b>Log out other devices (R5)</b> in Settings, backed by a persisted session generation. Expiry claims longer than 7 days are rejected (E3).</li>
+          <li><b>Watch-limit fallback (R6):</b> <code>fs:watch-error</code>, a "Live updates paused" notice, and polling every 5 s.</li>
+        </ul></div>
+        <div><h4>Why this way</h4><ul>
+          <li><b>One split instead of three fixes:</b> a separate terminal user fixes R2 directly. Terminals in a process that outlives the server fix R3. File operations that run as that user can't win anything from a symlink race (R7).</li>
+          <li><b>The host never gets the cookie:</b> the server strips <code>Cookie</code> and <code>Authorization</code> before proxying. A cookie read from the host's memory would be as good as the password.</li>
+          <li><b>The host refuses secrets:</b> handed <code>SESSION_SECRET</code> or the hash by mistake, it exits instead of exposing them to every terminal.</li>
+          <li><b>A generation number, not a session list:</b> one integer on disk is enough for "everyone else out" and keeps the stateless design.</li>
+          <li><b>Hash over stat fields:</b> exact, and cheap at the 5 MB editor limit.</li>
+        </ul></div>
+        <div><h4>Verified</h4><ul>
+          <li>Every finding confirmed in the code first, and R1 and R2 also in the running container: the secret was in <code>/proc/1/environ</code>, <code>/proc/7</code> and <code>/proc/8</code>, and <code>deploy/.env</code> was readable.</li>
+          <li>After the fix, from a terminal: no process exposes the secrets, the server's process isn't visible, and the server container alone holds them.</li>
+          <li>A command started before a server restart finished after it (R3). <code>rotate</code> keeps the workspace container.</li>
+          <li>Logging out other devices signs out the other cookie and closes its WebSocket. The generation survives restarts.</li>
+          <li>Found while testing: rejected WebSocket upgrades kept the server from closing until the WebSocket plugin was registered before the auth hook. Compose's <code>init: true</code> had pushed tini off PID 1. <code>rotate</code> recreated the workspace container until <code>--no-deps</code> was added.</li>
+          <li>Secret and password rotated, since the old values were readable inside the IDE.</li>
+        </ul></div>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<!-- 08 -->
+<section id="flows">
+  <h2><span class="num">08</span>Flows</h2>
+  <p>Each diagram follows one action from the browser to the disk or the shell and back. In the sequence diagrams time runs top to bottom: solid arrows are requests and dashed arrows are replies.</p>
+
+  <h3>Login and session check</h3>
+  <figure>
+    <svg viewBox="0 0 760 360" role="img" aria-label="Login: the browser posts the password, the server verifies it with argon2id and returns a signed cookie; every later request is checked by the onRequest hook.">
+      <defs><marker id="lg-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+      <rect class="box" x="35" y="10" width="150" height="36" rx="6"/><text class="t-title" x="110" y="33" text-anchor="middle">Browser</text>
+      <rect class="box" x="305" y="10" width="150" height="36" rx="6"/><text class="t-title" x="380" y="33" text-anchor="middle">Fastify auth</text>
+      <rect class="box" x="575" y="10" width="150" height="36" rx="6"/><text class="t-title" x="650" y="33" text-anchor="middle">argon2 · HMAC</text>
+      <line class="life" x1="110" y1="46" x2="110" y2="350"/><line class="life" x1="380" y1="46" x2="380" y2="350"/><line class="life" x1="650" y1="46" x2="650" y2="350"/>
+      <line class="msg" x1="110" y1="80" x2="380" y2="80" marker-end="url(#lg-a)"/><text x="245" y="73" text-anchor="middle">POST /api/auth/login {password}</text>
+      <line class="msg" x1="380" y1="120" x2="650" y2="120" marker-end="url(#lg-a)"/><text x="515" y="113" text-anchor="middle">argon2id verify</text>
+      <line class="ret" x1="650" y1="160" x2="380" y2="160" marker-end="url(#lg-a)"/><text x="515" y="153" text-anchor="middle">ok · else 401 after 400 ms</text>
+      <line class="ret" x1="380" y1="200" x2="110" y2="200" marker-end="url(#lg-a)"/><text x="245" y="193" text-anchor="middle">Set-Cookie v2.exp.fp.gen.hmac</text>
+      <line class="msg" x1="110" y1="240" x2="380" y2="240" marker-end="url(#lg-a)"/><text x="245" y="233" text-anchor="middle">/api/* or /ws + cookie</text>
+      <rect class="note" x="392" y="220" width="250" height="66" rx="6"/>
+      <text x="402" y="240">onRequest: HMAC, expiry ≤ 7 d,</text><text x="402" y="257">fingerprint, generation; CSRF</text><text x="402" y="274">header + Origin; /ws Origin</text>
+      <line class="ret" x1="380" y1="318" x2="110" y2="318" marker-end="url(#lg-a)"/><text x="245" y="311" text-anchor="middle">200 · 401 · 403</text>
+    </svg>
+    <figcaption>The session cookie carries an expiry, a fingerprint of the password hash and a session generation, signed with HMAC. The only server state is the generation, a number in <code>DATA_DIR/session.json</code>. <em>Log out other devices</em> raises it, so every older cookie fails and its WebSockets are closed, while the device that asked gets a fresh cookie. Changing <code>AUTH_PASSWORD_HASH</code> or <code>SESSION_SECRET</code> logs out every session, and a cookie claiming an expiry more than 7 days ahead is rejected even if its signature is valid. Login is limited to 5 attempts per minute per IP. In split mode the server does all of this before anything reaches the workspace host.</figcaption>
+  </figure>
+
+  <h3>Open, edit and save, with conflict detection</h3>
+  <figure>
+    <svg viewBox="0 0 760 455" role="img" aria-label="Save flow: the editor reads a file with an etag, writes it back with that etag; the server writes a temp file and renames it, or answers 409 if the file changed on disk.">
+      <defs><marker id="sv-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+      <rect class="box" x="25" y="10" width="150" height="36" rx="6"/><text class="t-title" x="100" y="33" text-anchor="middle">Editor tab</text>
+      <rect class="box" x="225" y="10" width="150" height="36" rx="6"/><text class="t-title" x="300" y="33" text-anchor="middle">fs routes</text>
+      <rect class="box" x="425" y="10" width="150" height="36" rx="6"/><text class="t-title" x="500" y="33" text-anchor="middle">PathGuard</text>
+      <rect class="box" x="605" y="10" width="150" height="36" rx="6"/><text class="t-title" x="680" y="33" text-anchor="middle">Disk</text>
+      <line class="life" x1="100" y1="46" x2="100" y2="445"/><line class="life" x1="300" y1="46" x2="300" y2="445"/><line class="life" x1="500" y1="46" x2="500" y2="445"/><line class="life" x1="680" y1="46" x2="680" y2="445"/>
+      <line class="msg" x1="100" y1="80" x2="300" y2="80" marker-end="url(#sv-a)"/><text x="200" y="73" text-anchor="middle">GET /api/fs/read</text>
+      <line class="msg" x1="300" y1="112" x2="500" y2="112" marker-end="url(#sv-a)"/><text x="400" y="105" text-anchor="middle">resolve(path)</text>
+      <line class="ret" x1="500" y1="144" x2="300" y2="144" marker-end="url(#sv-a)"/><text x="400" y="137" text-anchor="middle">realpath inside root</text>
+      <line class="msg" x1="300" y1="176" x2="680" y2="176" marker-end="url(#sv-a)"/><text x="490" y="169" text-anchor="middle">stat + read (NUL in first 8 KB = binary)</text>
+      <line class="ret" x1="300" y1="208" x2="100" y2="208" marker-end="url(#sv-a)"/><text x="200" y="201" text-anchor="middle">{content, etag}</text>
+      <line class="msg" x1="100" y1="250" x2="300" y2="250" marker-end="url(#sv-a)"/><text x="200" y="243" text-anchor="middle">PUT /api/fs/write {etag}</text>
+      <line class="msg" x1="300" y1="282" x2="680" y2="282" marker-end="url(#sv-a)"/><text x="490" y="275" text-anchor="middle">per-file lock · hash: etag still current?</text>
+      <rect class="alt" x="20" y="296" width="725" height="146" rx="4"/>
+      <text class="t-small" x="30" y="312">alt [etag matches]</text>
+      <line class="msg" x1="300" y1="334" x2="680" y2="334" marker-end="url(#sv-a)"/><text x="490" y="327" text-anchor="middle">write .mindxyz-*.tmp, keep mode, rename</text>
+      <line class="ret" x1="300" y1="364" x2="100" y2="364" marker-end="url(#sv-a)"/><text x="200" y="357" text-anchor="middle">200 {etag} · tab clean</text>
+      <line class="alt" x1="20" y1="378" x2="745" y2="378"/>
+      <text class="t-small" x="30" y="394">[changed or deleted on disk]</text>
+      <line class="ret hot" x1="300" y1="422" x2="100" y2="422" marker-end="url(#sv-a)"/><text class="hot-text" x="200" y="415" text-anchor="middle">409 {etag} · banner</text>
+    </svg>
+    <figcaption>The etag is a SHA-256 of the content. Before Phase 8 it was mtime and size, which missed a same-length change made within one clock tick or by a tool that restores old mtimes (R4). Saves to the same file are queued, so two saves based on one version can't both win. Because the write goes to a temp file (created exclusively) and is then renamed, a crash never leaves a half-written file, and symlinks inside the workspace are written through instead of replaced. On a 409 the banner offers <em>Reload</em> or <em>Overwrite with mine</em>; CRLF line endings are kept.</figcaption>
+  </figure>
+
+  <h3>Live file updates</h3>
+  <figure>
+    <svg viewBox="0 0 960 170" role="img" aria-label="Live updates: the explorer tells the server which folders are visible; the server watches only those with chokidar at depth 0 and pushes fs:changed events; the client refreshes the folder and checks open tabs.">
+      <defs><marker id="lv-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+      <rect class="box" x="10" y="40" width="150" height="56" rx="6"/><text x="85" y="64" text-anchor="middle">Explorer</text><text class="t-small" x="85" y="82" text-anchor="middle">visible folders</text>
+      <rect class="box" x="212" y="40" width="150" height="56" rx="6"/><text x="287" y="64" text-anchor="middle">/ws hub</text><text class="t-small" x="287" y="82" text-anchor="middle">per-client set</text>
+      <rect class="box" x="414" y="40" width="150" height="56" rx="6"/><text x="489" y="64" text-anchor="middle">DirWatcher</text><text class="t-small" x="489" y="82" text-anchor="middle">depth 0, refcount</text>
+      <rect class="box" x="616" y="40" width="150" height="56" rx="6"/><text x="691" y="64" text-anchor="middle">fs:changed</text><text class="t-small" x="691" y="82" text-anchor="middle">{dir, path}</text>
+      <rect class="box" x="818" y="40" width="132" height="56" rx="6"/><text x="884" y="64" text-anchor="middle">client</text><text class="t-small" x="884" y="82" text-anchor="middle">debounced</text>
+      <line class="msg" x1="160" y1="68" x2="212" y2="68" marker-end="url(#lv-a)"/><text class="t-small" x="186" y="58" text-anchor="middle">fs:watch</text>
+      <line class="msg" x1="362" y1="68" x2="414" y2="68" marker-end="url(#lv-a)"/><text class="t-small" x="388" y="58" text-anchor="middle">watch</text>
+      <line class="msg" x1="564" y1="68" x2="616" y2="68" marker-end="url(#lv-a)"/><text class="t-small" x="590" y="58" text-anchor="middle">event</text>
+      <line class="msg" x1="766" y1="68" x2="818" y2="68" marker-end="url(#lv-a)"/><text class="t-small" x="792" y="58" text-anchor="middle">push</text>
+      <text x="884" y="128" text-anchor="middle">reload folder</text>
+      <text x="884" y="146" text-anchor="middle">checkDisk(tab)</text>
+      <text class="t-small" x="489" y="128" text-anchor="middle">temp files (.mindxyz-*.tmp) ignored</text>
+    </svg>
+    <figcaption>A tab with no unsaved edits reloads silently. A tab with unsaved edits gets the "changed on disk" banner. The same events trigger a git status refresh. If watching hits the system limit (<code>ENOSPC</code>: <code>fs.inotify.max_user_watches</code>, shared by every process of the user), the server sends <code>fs:watch-error</code>, also to clients that connect later. The explorer then shows "Live updates paused" and re-reads the visible folders and open tabs every 5 seconds (R6).</figcaption>
+  </figure>
+
+  <h3>Terminal session</h3>
+  <figure>
+    <svg viewBox="0 0 760 500" role="img" aria-label="Terminal: the client asks for a terminal, PtyManager spawns a login shell, output is batched every 8 ms and sent as term:data; slow clients pause the PTY; reattaching replays the scrollback.">
+      <defs><marker id="tm-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+      <rect class="box" x="25" y="10" width="150" height="36" rx="6"/><text class="t-title" x="100" y="33" text-anchor="middle">xterm.js</text>
+      <rect class="box" x="225" y="10" width="150" height="36" rx="6"/><text class="t-title" x="300" y="33" text-anchor="middle">/ws hub</text>
+      <rect class="box" x="425" y="10" width="150" height="36" rx="6"/><text class="t-title" x="500" y="33" text-anchor="middle">PtyManager</text>
+      <rect class="box" x="605" y="10" width="150" height="36" rx="6"/><text class="t-title" x="680" y="33" text-anchor="middle">PTY shell</text>
+      <line class="life" x1="100" y1="46" x2="100" y2="490"/><line class="life" x1="300" y1="46" x2="300" y2="490"/><line class="life" x1="500" y1="46" x2="500" y2="490"/><line class="life" x1="680" y1="46" x2="680" y2="490"/>
+      <line class="msg" x1="100" y1="80" x2="300" y2="80" marker-end="url(#tm-a)"/><text x="200" y="73" text-anchor="middle">term:create {cols, rows}</text>
+      <line class="msg" x1="300" y1="115" x2="500" y2="115" marker-end="url(#tm-a)"/><text x="400" y="108" text-anchor="middle">create (max 20)</text>
+      <line class="msg" x1="500" y1="150" x2="680" y2="150" marker-end="url(#tm-a)"/><text x="590" y="143" text-anchor="middle">spawn $SHELL -l</text>
+      <line class="ret" x1="300" y1="185" x2="100" y2="185" marker-end="url(#tm-a)"/><text x="200" y="178" text-anchor="middle">term:created + sessions</text>
+      <line class="msg" x1="100" y1="225" x2="300" y2="225" marker-end="url(#tm-a)"/><text x="200" y="218" text-anchor="middle">term:input {data}</text>
+      <line class="msg" x1="300" y1="258" x2="680" y2="258" marker-end="url(#tm-a)"/><text x="490" y="251" text-anchor="middle">pty.write</text>
+      <line class="ret" x1="680" y1="292" x2="500" y2="292" marker-end="url(#tm-a)"/><text x="590" y="285" text-anchor="middle">output</text>
+      <rect class="note" x="512" y="304" width="160" height="40" rx="6"/><text x="522" y="321">batch 8 ms</text><text x="522" y="337">ring ≤ 256 KB</text>
+      <line class="ret" x1="500" y1="364" x2="100" y2="364" marker-end="url(#tm-a)"/><text x="300" y="357" text-anchor="middle">term:data {id, data}</text>
+      <rect class="note" x="225" y="378" width="450" height="30" rx="6"/><text x="235" y="398">bufferedAmount &gt; 1 MB: pause() · &lt; 256 KB: resume()</text>
+      <line class="msg" x1="100" y1="440" x2="300" y2="440" marker-end="url(#tm-a)"/><text x="200" y="433" text-anchor="middle">reconnect: term:attach</text>
+      <line class="ret hot" x1="300" y1="474" x2="100" y2="474" marker-end="url(#tm-a)"/><text class="hot-text" x="200" y="467" text-anchor="middle">term:data {replay: true}</text>
+    </svg>
+    <figcaption>Terminals belong to the workspace host, not the browser tab: closing the page detaches but does not kill them, and every device sees the same list. In the deploy setups they also survive restarts of the server (R3); restarting the host itself, as an upgrade does, ends them. The shell's environment excludes <code>SESSION_SECRET</code>, <code>AUTH_PASSWORD_HASH</code>, <code>NODE_ENV</code> and pnpm's variables. Terminals no browser has attached for <code>TERMINAL_IDLE_HOURS</code> (default 24) are killed.</figcaption>
+  </figure>
+
+  <h3>Text search</h3>
+  <figure>
+    <svg viewBox="0 0 960 150" role="img" aria-label="Search: a debounced, abortable request goes to the server, which runs ripgrep with JSON output, converts byte offsets to character offsets, caps results, and kills rg when the request closes.">
+      <defs><marker id="sr-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+      <rect class="box" x="10" y="30" width="160" height="56" rx="6"/><text x="90" y="54" text-anchor="middle">search box</text><text class="t-small" x="90" y="72" text-anchor="middle">300 ms, abortable</text>
+      <rect class="box" x="210" y="30" width="160" height="56" rx="6"/><text x="290" y="54" text-anchor="middle">/api/search/text</text><text class="t-small" x="290" y="72" text-anchor="middle">zod query</text>
+      <rect class="box" x="410" y="30" width="160" height="56" rx="6"/><text x="490" y="54" text-anchor="middle">rg --json</text><text class="t-small" x="490" y="72" text-anchor="middle">-F or regex, globs</text>
+      <rect class="box" x="610" y="30" width="160" height="56" rx="6"/><text x="690" y="54" text-anchor="middle">parser</text><text class="t-small" x="690" y="72" text-anchor="middle">bytes → chars</text>
+      <rect class="box" x="810" y="30" width="140" height="56" rx="6"/><text x="880" y="54" text-anchor="middle">results</text><text class="t-small" x="880" y="72" text-anchor="middle">grouped by file</text>
+      <line class="msg" x1="170" y1="58" x2="210" y2="58" marker-end="url(#sr-a)"/>
+      <line class="msg" x1="370" y1="58" x2="410" y2="58" marker-end="url(#sr-a)"/>
+      <line class="msg" x1="570" y1="58" x2="610" y2="58" marker-end="url(#sr-a)"/>
+      <line class="msg" x1="770" y1="58" x2="810" y2="58" marker-end="url(#sr-a)"/>
+      <text class="t-small" x="690" y="112" text-anchor="middle">caps: 2000 lines · 500 files · 15 s</text>
+      <text class="t-small hot-text" x="390" y="112" text-anchor="middle">request closed → rg killed</text>
+    </svg>
+    <figcaption>Exit code 2 from rg (an invalid regex) becomes a 400 response carrying rg's message, and a missing rg becomes 501. Go to file (Ctrl+P) uses a cached <code>rg --files</code> list (10-second TTL) and fuzzy ranking in <code>search/fuzzy.ts</code>.</figcaption>
+  </figure>
+
+  <h3>App shell (PWA): loading and updates</h3>
+  <figure>
+    <svg viewBox="0 0 760 470" role="img" aria-label="Service worker: page loads go to the network first with a 4 second fallback to the cached shell; hashed assets come from cache; API and WebSocket traffic is never intercepted; updates install in the background and the page offers a reload.">
+      <defs><marker id="pw-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+      <rect class="box" x="25" y="10" width="150" height="36" rx="6"/><text class="t-title" x="100" y="33" text-anchor="middle">Page</text>
+      <rect class="box" x="225" y="10" width="150" height="36" rx="6"/><text class="t-title" x="300" y="33" text-anchor="middle">Service worker</text>
+      <rect class="box" x="425" y="10" width="150" height="36" rx="6"/><text class="t-title" x="500" y="33" text-anchor="middle">Cache Storage</text>
+      <rect class="box" x="605" y="10" width="150" height="36" rx="6"/><text class="t-title" x="680" y="33" text-anchor="middle">Server</text>
+      <line class="life" x1="100" y1="46" x2="100" y2="460"/><line class="life" x1="300" y1="46" x2="300" y2="460"/><line class="life" x1="500" y1="46" x2="500" y2="460"/><line class="life" x1="680" y1="46" x2="680" y2="460"/>
+      <line class="msg" x1="100" y1="80" x2="300" y2="80" marker-end="url(#pw-a)"/><text x="200" y="73" text-anchor="middle">navigate /</text>
+      <line class="msg" x1="300" y1="112" x2="680" y2="112" marker-end="url(#pw-a)"/><text x="490" y="105" text-anchor="middle">fetch, raced against 4 s</text>
+      <rect class="alt" x="20" y="124" width="725" height="128" rx="4"/>
+      <text class="t-small" x="30" y="140">alt [network ok]</text>
+      <line class="ret" x1="680" y1="160" x2="100" y2="160" marker-end="url(#pw-a)"/><text x="390" y="153" text-anchor="middle">fresh index.html</text>
+      <line class="alt" x1="20" y1="174" x2="745" y2="174"/>
+      <text class="t-small" x="30" y="190">[offline · 5xx · timeout]</text>
+      <line class="msg" x1="300" y1="208" x2="500" y2="208" marker-end="url(#pw-a)"/><text x="400" y="201" text-anchor="middle">match index.html</text>
+      <line class="ret" x1="500" y1="238" x2="100" y2="238" marker-end="url(#pw-a)"/><text x="300" y="231" text-anchor="middle">cached shell · offline screen</text>
+      <line class="msg" x1="100" y1="282" x2="300" y2="282" marker-end="url(#pw-a)"/><text x="200" y="275" text-anchor="middle">GET /assets/*.js</text>
+      <line class="msg" x1="300" y1="312" x2="500" y2="312" marker-end="url(#pw-a)"/><text x="400" y="305" text-anchor="middle">cache-first</text>
+      <line class="msg hot" x1="100" y1="352" x2="680" y2="352" marker-end="url(#pw-a)"/><text class="hot-text" x="390" y="345" text-anchor="middle">/api/* and /ws: never intercepted</text>
+      <line class="msg" x1="300" y1="396" x2="680" y2="396" marker-end="url(#pw-a)"/><text x="490" y="389" text-anchor="middle">update(): new sw.js, precache</text>
+      <line class="ret" x1="300" y1="436" x2="100" y2="436" marker-end="url(#pw-a)"/><text x="200" y="429" text-anchor="middle">activated → Reload toast</text>
+    </svg>
+    <figcaption>The precache list and cache version are generated at build time from the bundle by <code>pwa/plugin.ts</code>. A controlled page switches to the new worker before that worker's <code>activate</code> handler has removed the old cache. The page therefore waits for <code>activated</code>, then offers <em>Reload</em> only if its own script is no longer cached.</figcaption>
+  </figure>
+
+  <h3>Phone Back button</h3>
+  <figure>
+    <svg viewBox="0 0 960 300" role="img" aria-label="Back button: if an overlay is open it closes; otherwise the previous view is shown; otherwise the app leaves. A guard history entry is re-pushed while there is still something to undo.">
+      <defs><marker id="bk-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+      <rect class="box" x="20" y="20" width="170" height="50" rx="6"/><text x="105" y="42" text-anchor="middle">Back pressed</text><text class="t-small" x="105" y="59" text-anchor="middle">guard entry popped</text>
+      <rect class="box" x="240" y="20" width="170" height="50" rx="22"/><text x="325" y="50" text-anchor="middle">overlay open?</text>
+      <rect class="box" x="480" y="20" width="250" height="50" rx="6"/><text x="605" y="42" text-anchor="middle">close top overlay</text><text class="t-small" x="605" y="59" text-anchor="middle">dialog → Cancel, menu, palette, sheet</text>
+      <rect class="box" x="240" y="130" width="170" height="50" rx="22"/><text x="325" y="160" text-anchor="middle">previous view?</text>
+      <rect class="box" x="480" y="130" width="250" height="50" rx="6"/><text x="605" y="152" text-anchor="middle">show previous view</text><text class="t-small" x="605" y="169" text-anchor="middle">e.g. Terminal → Editor → Files</text>
+      <rect class="box" x="240" y="240" width="170" height="50" rx="6"/><text x="325" y="262" text-anchor="middle">history.back()</text><text class="t-small" x="325" y="279" text-anchor="middle">leave the app</text>
+      <rect class="note" x="790" y="75" width="150" height="50" rx="6"/><text x="865" y="97" text-anchor="middle">re-push guard</text><text class="t-small" x="865" y="114" text-anchor="middle">if more to undo</text>
+      <line class="msg" x1="190" y1="45" x2="240" y2="45" marker-end="url(#bk-a)"/>
+      <line class="msg" x1="410" y1="45" x2="480" y2="45" marker-end="url(#bk-a)"/><text class="t-small" x="445" y="38" text-anchor="middle">yes</text>
+      <line class="msg" x1="325" y1="70" x2="325" y2="130" marker-end="url(#bk-a)"/><text class="t-small" x="338" y="104">no</text>
+      <line class="msg" x1="410" y1="155" x2="480" y2="155" marker-end="url(#bk-a)"/><text class="t-small" x="445" y="148" text-anchor="middle">yes</text>
+      <line class="msg" x1="325" y1="180" x2="325" y2="240" marker-end="url(#bk-a)"/><text class="t-small" x="338" y="214">no</text>
+      <line class="msg" x1="730" y1="45" x2="790" y2="90" marker-end="url(#bk-a)"/>
+      <line class="msg" x1="730" y1="155" x2="790" y2="112" marker-end="url(#bk-a)"/>
+    </svg>
+    <figcaption>At most one extra history entry exists at a time, and the URL never changes. Overlays register their open state and close action in <code>ui/overlays.ts</code>; <code>mobileHistory.ts</code> keeps the list of previous views, with no duplicates.</figcaption>
+  </figure>
+</section>
+
+<!-- 06 -->
+<section id="protocol">
+  <h2><span class="num">09</span>WebSocket protocol</h2>
+  <p>JSON messages over one socket, validated on both ends with the zod unions in <code>packages/shared/src/protocol.ts</code>. Invalid messages get an <code>error</code> reply; the socket stays open.</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Direction</th><th>Type</th><th>Payload</th><th>Purpose</th></tr></thead>
+      <tbody>
+        <tr><td>client → server</td><td class="mono">ping</td><td class="mono">{id}</td><td>Keep-alive and latency check.</td></tr>
+        <tr><td>client → server</td><td class="mono">fs:watch</td><td class="mono">{dirs[] ≤ 500}</td><td>Replaces this client's set of watched folders.</td></tr>
+        <tr><td>client → server</td><td class="mono">term:list</td><td class="mono">{}</td><td>Ask for the session list.</td></tr>
+        <tr><td>client → server</td><td class="mono">term:create</td><td class="mono">{cols, rows, cwd?, command?, requestId?}</td><td>New terminal; <code>command</code> is typed in for tasks.</td></tr>
+        <tr><td>client → server</td><td class="mono">term:attach / term:detach</td><td class="mono">{id}</td><td>Subscribe to output, with scrollback replayed; or stop.</td></tr>
+        <tr><td>client → server</td><td class="mono">term:input</td><td class="mono">{id, data ≤ 64 KB}</td><td>Keystrokes and paste.</td></tr>
+        <tr><td>client → server</td><td class="mono">term:resize</td><td class="mono">{id, cols, rows}</td><td>The last device to resize sets the size.</td></tr>
+        <tr><td>client → server</td><td class="mono">term:kill</td><td class="mono">{id}</td><td>End the process.</td></tr>
+        <tr><td>server → client</td><td class="mono">pong</td><td class="mono">{id, serverTime}</td><td>Reply to ping.</td></tr>
+        <tr><td>server → client</td><td class="mono">error</td><td class="mono">{message}</td><td>Invalid message or unknown terminal.</td></tr>
+        <tr><td>server → client</td><td class="mono">fs:changed</td><td class="mono">{dir, path, kind}</td><td>A watched folder changed.</td></tr>
+        <tr><td>server → client</td><td class="mono">fs:watch-error</td><td class="mono">{code, message}</td><td>Watching stopped (e.g. <code>ENOSPC</code>); the client polls instead.</td></tr>
+        <tr><td>server → client</td><td class="mono">term:sessions</td><td class="mono">{sessions[]}</td><td>Sent to every client whenever the list changes.</td></tr>
+        <tr><td>server → client</td><td class="mono">term:created</td><td class="mono">{id, requestId?}</td><td>Lets the creating tab open the new terminal.</td></tr>
+        <tr><td>server → client</td><td class="mono">term:data</td><td class="mono">{id, data, replay?}</td><td>Output, batched every 8 ms.</td></tr>
+        <tr><td>server → client</td><td class="mono">term:exit</td><td class="mono">{id, code}</td><td>Process ended; the tab stays listed.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- 07 -->
+<section id="api">
+  <h2><span class="num">10</span>REST API</h2>
+  <p>Everything is under <code>/api</code>. The server answers <code>health</code> and <code>auth/*</code> itself; in split mode it proxies every other route to the workspace host after the checks. All routes need a session except <code>health</code> and <code>login</code>. Mutating requests also need <code>X-Requested-With: mindxyz</code> and a same-origin <code>Origin</code>. Error bodies are <code>{error}</code>; errno codes map to statuses (ENOENT → 404, EEXIST → 409).</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Method</th><th>Route</th><th>Does</th><th>Notable responses</th></tr></thead>
+      <tbody>
+        <tr><td>GET</td><td class="mono">/api/health</td><td>Liveness, version and <code>workspace</code>: in-process, ok or down (public; no paths)</td><td>200</td></tr>
+        <tr><td>POST</td><td class="mono">/api/auth/login</td><td>Password → session cookie</td><td>401 · 429</td></tr>
+        <tr><td>POST</td><td class="mono">/api/auth/logout</td><td>Clears the cookie</td><td>200</td></tr>
+        <tr><td>POST</td><td class="mono">/api/auth/logout-others</td><td>Signs out every other device; this one gets a fresh cookie</td><td>200</td></tr>
+        <tr><td>GET</td><td class="mono">/api/auth/me</td><td>Session, version and workspace name</td><td>401</td></tr>
+        <tr><td>GET</td><td class="mono">/api/fs/list?path=</td><td>Folders first, natural sort order</td><td>404 · 403 outside root</td></tr>
+        <tr><td>GET</td><td class="mono">/api/fs/read?path=</td><td>Text and etag; binary or &gt;5 MB as flags only</td><td>404 · 400 directory</td></tr>
+        <tr><td>PUT</td><td class="mono">/api/fs/write</td><td>Atomic save {path, content, etag | null, force?}</td><td>409 {etag} on conflict</td></tr>
+        <tr><td>POST</td><td class="mono">/api/fs/create · rename · delete</td><td>New file or folder; move; remove (never the root)</td><td>409 exists · 403</td></tr>
+        <tr><td>POST</td><td class="mono">/api/fs/upload?dir=&amp;overwrite=</td><td>Multipart; keeps the base name only; skips existing files</td><td>413 too large</td></tr>
+        <tr><td>GET</td><td class="mono">/api/fs/download?path=</td><td>File as an attachment; folder as <code>.tar.gz</code></td><td>404</td></tr>
+        <tr><td>GET</td><td class="mono">/api/fs/raw?path=</td><td>Image preview (≤20 MB); SVG gets a sandbox CSP</td><td>415 not an image</td></tr>
+        <tr><td>GET</td><td class="mono">/api/search/files?q=</td><td>Fuzzy-ranked paths from <code>rg --files</code></td><td>501 rg missing</td></tr>
+        <tr><td>GET</td><td class="mono">/api/search/text?q=&amp;regex=&amp;case=&amp;word=&amp;glob=</td><td>Matches with character ranges</td><td>400 bad regex</td></tr>
+        <tr><td>GET</td><td class="mono">/api/tasks</td><td>Detected npm, make, gradle, maven, cargo, go, python, compose and cmake tasks</td><td>200</td></tr>
+        <tr><td>GET</td><td class="mono">/api/git/status</td><td>Branch and per-file status (M A D R U C)</td><td>200 {repo:false}</td></tr>
+        <tr><td>GET</td><td class="mono">/ws</td><td>WebSocket upgrade (session + Origin)</td><td>401 · 403</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- 08 -->
+<section id="security">
+  <h2><span class="num">11</span>Security model</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Threat</th><th>Defence</th><th>Where</th></tr></thead>
+      <tbody>
+        <tr><td>Password guessing</td><td>argon2id hash; 5 attempts per minute per IP; 400 ms delay on a wrong password</td><td class="mono">auth/index.ts</td></tr>
+        <tr><td>Faked client IP to dodge the login limit</td><td><code>X-Forwarded-For</code> is trusted only from loopback and private-network proxies (<code>TRUST_PROXY</code>, default <code>loopback,uniquelocal</code> in production)</td><td class="mono">config.ts · app.ts</td></tr>
+        <tr><td>Stolen or forged session</td><td>HMAC-signed, HttpOnly, SameSite=Strict cookie (<code>__Host-</code> + Secure in production), 7-day expiry that can't be claimed longer, bound to the password hash and the session generation</td><td class="mono">auth/session.ts</td></tr>
+        <tr><td>Lost or shared device stays logged in (R5)</td><td><em>Log out other devices</em> raises the persisted generation: every other cookie fails and its WebSockets close</td><td class="mono">auth/sessionStore.ts · proxy.ts</td></tr>
+        <tr><td>CSRF</td><td>Mutating requests need the <code>X-Requested-With</code> header and a same-origin <code>Origin</code></td><td class="mono">auth/index.ts</td></tr>
+        <tr><td>Cross-site WebSocket hijacking</td><td>Session and Origin checked in onRequest, before the upgrade (403)</td><td class="mono">auth/index.ts</td></tr>
+        <tr><td>Path traversal, symlink escape</td><td>Realpath of the nearest existing ancestor must be inside the root; dangling symlinks and NUL bytes rejected. A symlink swapped in between the check and the use (R7) gains nothing in the deploy setups, because file operations run in the workspace host as the terminal user</td><td class="mono">fs/pathGuard.ts · host-app.ts</td></tr>
+        <tr><td>Overwriting a change made elsewhere (R4)</td><td>Content-hash etag; saves to one file queued; temp files created exclusively</td><td class="mono">fs/routes.ts</td></tr>
+        <tr><td>XSS</td><td>CSP <code>script-src 'self'</code>; SVG previews sandboxed; no HTML is ever built from file content</td><td class="mono">app.ts · transfer.ts</td></tr>
+        <tr><td>Secrets readable from a terminal (R2)</td><td>Deploy setups run terminals in the workspace host, as another user or container, which never receives the secrets and refuses to start if given them. The server's processes are hidden from it (separate PID namespace, <code>ProtectProc=invisible</code>), and it never receives the session cookie. The PTY environment also drops <code>NODE_ENV</code>, <code>npm_*</code> and <code>PNPM_*</code></td><td class="mono">proxy.ts · config.ts · deploy/</td></tr>
+        <tr><td>Secrets file inside the workspace (R1, E1)</td><td>Settings files live in <code>~/.config/mindxyz/</code> (mode 600). <code>docker-local.sh</code> refuses to create one inside the workspace and moves an old <code>deploy/.env</code> out; <code>check</code> verifies it</td><td class="mono">scripts/docker-local.sh</td></tr>
+        <tr><td>Secrets file readable by the service user (R8)</td><td><code>/etc/mindxyz/mindxyz.env</code> is 0600 root:root, reset and verified on every install; systemd reads it as root</td><td class="mono">deploy/install.sh</td></tr>
+        <tr><td>Live updates stopping silently (R6)</td><td>Watch-limit errors reach the browser, which says so and polls</td><td class="mono">fs/watcher.ts · sync.ts</td></tr>
+        <tr><td>rg flag injection</td><td>The query is passed with <code>-e</code>, after the options</td><td class="mono">search/routes.ts</td></tr>
+        <tr><td>Private data in the browser cache</td><td>The service worker never handles <code>/api</code> or <code>/ws</code>; only hashed assets are long-cached</td><td class="mono">pwa/sw.js · app.ts</td></tr>
+        <tr><td>Misconfigured production</td><td>Refuses to start without <code>SESSION_SECRET</code> (≥32 characters) and <code>AUTH_PASSWORD_HASH</code></td><td class="mono">config.ts</td></tr>
+        <tr><td>Tampering with the installed app</td><td>Releases are owned by root and not writable by the service user; the container runs as uid 1000 and its port is not published</td><td class="mono">deploy/</td></tr>
+        <tr><td>Accepted risk</td><td>The terminal is a full shell as the terminal user: it can do anything that user can, so it is not a restricted account. In development (one process) the shell can still read the server's secrets. Run behind HTTPS, ideally behind a VPN or identity proxy</td><td class="mono">README</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- 09 -->
+<section id="compare">
+  <h2><span class="num">12</span>Comparison</h2>
+  <p>MindXYZ trades editor power for a small footprint and a usable phone experience. Facts about other products reflect general knowledge and may have changed; check them before relying on them.</p>
+  <div class="table-wrap">
+    <table class="compare">
+      <thead><tr><th></th><th>MindXYZ</th><th>code-server</th><th>OpenVSCode Server</th><th>Eclipse Theia</th><th>JupyterLab</th><th>GitHub Codespaces</th><th>Gitpod</th><th>Replit</th></tr></thead>
+      <tbody>
+        <tr><td>Hosting</td><td>Self-hosted</td><td>Self-hosted</td><td>Self-hosted</td><td>Self-hosted framework</td><td>Self-hosted</td><td>Managed</td><td>Managed or your cloud</td><td>Managed</td></tr>
+        <tr><td>Editor</td><td>CodeMirror 6</td><td>VS Code</td><td>VS Code</td><td>Monaco</td><td>CodeMirror</td><td>VS Code</td><td>VS Code, JetBrains</td><td>Own editor</td></tr>
+        <tr><td>Extensions</td><td>None</td><td>Open VSX</td><td>Open VSX</td><td>VS Code API</td><td>Jupyter extensions</td><td>VS Code Marketplace</td><td>Open VSX</td><td>Limited</td></tr>
+        <tr><td>Language servers</td><td>No</td><td>Yes</td><td>Yes</td><td>Yes</td><td>Via extensions</td><td>Yes</td><td>Yes</td><td>Yes</td></tr>
+        <tr><td>Phone use</td><td>Designed for it</td><td>Cramped</td><td>Cramped</td><td>Cramped</td><td>Cramped</td><td>Cramped</td><td>Cramped</td><td>Mobile app</td></tr>
+        <tr><td>Weight</td><td>One Node process</td><td>VS Code server</td><td>VS Code server</td><td>Node + Electron-style app</td><td>Python server</td><td>Container per codespace</td><td>Container per workspace</td><td>Container per repl</td></tr>
+        <tr><td>Users</td><td>One owner</td><td>One per instance</td><td>One per instance</td><td>You build it</td><td>Many via JupyterHub</td><td>Per account</td><td>Teams</td><td>Teams</td></tr>
+        <tr><td>Cost</td><td>Your server</td><td>Free, open source</td><td>Free, open source</td><td>Free, open source</td><td>Free, open source</td><td>Paid by usage</td><td>Free tier, paid</td><td>Free tier, paid</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="two">
+    <div class="card"><h3>Choose MindXYZ when</h3><p>You want to edit files and run builds on your own server from any device, especially a phone, with a light install and terminals that keep running.</p></div>
+    <div class="card"><h3>Choose code-server or OpenVSCode when</h3><p>You need full VS Code on your own server: extensions, language servers, a debugger.</p></div>
+    <div class="card"><h3>Choose Codespaces, Gitpod or Replit when</h3><p>You'd rather not run a server, and want per-project containers prepared from configuration.</p></div>
+  </div>
+</section>
+
+<!-- 10 -->
+<section id="tests">
+  <h2><span class="num">13</span>Test cases</h2>
+  <p>There are four kinds of checks. <strong>Unit</strong> tests check one function on its own. <strong>Integration</strong> tests start real Fastify instances, PTYs and WebSockets and talk to them; both run with <code>pnpm test</code>. <strong>Browser</strong> checks drive headless Edge over the DevTools protocol against the dev server and against a production build on port 3100. <strong>Deploy</strong> checks run the built Docker stack through Caddy at <code>https://localhost</code>, <code>install.sh</code> without root into a temporary prefix, and (Phases 7 and 8) <code>scripts/docker-local.sh</code> against the long-running local stack.</p>
+  <p>Status is from the last runs on 2026-11-05 (browser) and 2026-11-26 (unit, integration, deploy). The 165 count includes a table-driven language test that runs one case per file name. Phase 8 added 20 tests, marked "R…" where they cover a review finding, and a "Split mode" group that runs a real workspace host behind a unix socket.</p>
+  <div class="controls">
+    <label class="mono" for="test-filter">Filter</label>
+    <input id="test-filter" type="search" placeholder="e.g. etag, symlink, terminal, offline">
+    <label class="mono" for="test-type">Type</label>
+    <select id="test-type">
+      <option value="">All</option>
+      <option value="unit">Unit</option>
+      <option value="integration">Integration</option>
+      <option value="browser">Browser</option>
+      <option value="deploy">Deploy</option>
+    </select>
+    <span class="count" id="test-count" aria-live="polite"></span>
+  </div>
+  <div class="table-wrap">
+    <table id="test-table">
+      <thead><tr><th>ID</th><th>Area</th><th>Case</th><th>Type</th><th>Source</th><th>Status</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+</section>
+
+<!-- 11 -->
+<section id="gaps">
+  <h2><span class="num">14</span>Gaps &amp; roadmap</h2>
+  <div class="two">
+    <div class="card">
+      <h3>Known gaps</h3>
+      <ul class="tight">
+        <li>Not yet tested on a real phone (iOS Safari, Android Chrome); all mobile checks ran in emulation.</li>
+        <li>The file tree is not virtualized; very large folders render every row.</li>
+        <li>When several devices share a terminal, the last one to resize sets its size.</li>
+        <li>Git is status only: no diff view, staging or commit.</li>
+        <li>Uploads show no progress bar. Touch scrolling in the terminal has no momentum.</li>
+        <li>No language servers, debugger or extensions, by design.</li>
+        <li>The real systemd install (as root, with the <code>mindxyz</code> and <code>mindxyz-srv</code> users) has not been run on this machine yet. <code>install.sh</code> was tested without root, where both processes run as one user, so the R2 separation there is proven only by the unit files and the Docker run.</li>
+        <li>Upgrading restarts the workspace host, which ends running terminals; only server restarts keep them (R3).</li>
+        <li>Development mode runs everything in one process, where terminals can read the server's secrets.</li>
+        <li>The "Live updates paused" notice and the "Log out other devices" button were checked by tests and the live stack, not yet in a browser.</li>
+        <li>Ubuntu's <code>docker.io</code> package lacks <code>buildx</code>. <code>docker-local.sh</code> falls back to the legacy builder by itself; a plain <code>docker compose build</code> needs <code>docker-buildx</code> installed.</li>
+        <li>The local stack edits the real <code>~/projects</code> folder. That is intended, but a destructive command in its terminal is destructive for real.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Phases 6 to 8 <span class="pill pass">done</span></h3>
+      <ul class="tight">
+        <li>Phase 6: Docker image, Compose with Caddy, systemd unit and <code>install.sh</code>, host proxy examples, README deploy and security notes.</li>
+        <li>Phase 7: <code>scripts/docker-local.sh</code> runs that same stack at <code>https://localhost</code>, with the workspace on <code>~/projects</code>.</li>
+        <li>Phase 8: every review finding (R1–R8, plus E1–E3) fixed and verified; the server and the workspace host now run apart.</li>
+        <li>Details, reasons and test findings for every phase are in <a href="#history">Phases 1–8</a>.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Possible next steps</h3>
+      <ul class="tight">
+        <li>Run the real systemd install once as root and repeat the isolation check there.</li>
+        <li>Test on a real phone; virtualize the file tree.</li>
+        <li>The MCP server and agent plan (Phases 9–12 on the planning board), now that terminals can't reach the secrets.</li>
+        <li>A containers panel (list, start/stop, logs, shell into a container).</li>
+        <li>Open VSX support, from declarative themes and grammars up to language servers.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- 15 -->
+<section id="review">
+  <h2><span class="num">15</span>Architecture review</h2>
+  <p class="lede">A review of the design as this page describes it, done on 2026-11-26 after Phase 7. It is based on this page, not on a reading of the code, so each finding should be confirmed in the source before acting on it.</p>
+  <p><strong>Verdict:</strong> the design suits a single-owner IDE well. One finding (R1) is a real exposure introduced by Phase 7 and is cheap to fix. Two more (R2, R3) should be done before the server is reachable by anyone but you.</p>
+  <p><strong>Status, 2026-11-26:</strong> <span class="pill pass">all fixed</span> in <a href="#phase-8">Phase 8</a>. Every finding was confirmed in the code before it was fixed, and R1 and R2 also in the running container. The code check also found three more problems (E1–E3, below the table). The Status column says what was done.</p>
+
+  <h3>What holds up well</h3>
+  <ul class="tight">
+    <li><b>One process, one shared contract.</b> The zod schemas in <code>shared</code> turn a browser–server mismatch into a type error, not a run-time failure.</li>
+    <li><b>Stateless cookie bound to the password hash.</b> No session store to keep, and changing the password logs everyone out.</li>
+    <li><b>Atomic save plus etag, instead of locks.</b> The right choice when terminals and git also change files.</li>
+    <li><b>Server-owned terminals with backpressure.</b> Output is batched every 8 ms, the shell pauses above 1 MB and resumes below 256 KB, so a flood can't exhaust memory or freeze the page.</li>
+    <li><b>A disciplined service worker.</b> It never touches <code>/api</code> or <code>/ws</code>, and it offers Reload instead of throwing away unsaved edits.</li>
+  </ul>
+
+  <h3>Findings</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>ID</th><th>Priority</th><th>Finding</th><th>Why it matters</th><th>Suggested fix</th><th>Status</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">R1</td><td><span class="pill planned">fix now</span></td><td>The local stack mounts <code>~/projects</code>, which contains the repo, so <code>/workspace/mindxyz/deploy/.env</code> is visible to the file API, search and terminals.</td><td>That file holds <code>SESSION_SECRET</code> and <code>AUTH_PASSWORD_HASH</code>. With both, anyone can mint valid session cookies until they are rotated.</td><td>Keep the env file outside the mounted folder (for example <code>~/.config/mindxyz/.env</code>), or mount a workspace that does not include the repo's <code>deploy/</code>.</td><td><span class="pill pass">fixed</span> Confirmed in the container. Moved to <code>~/.config/mindxyz/local.env</code> (600), migrated automatically; the script refuses a settings file inside the workspace; secret and password rotated; <code>check</code> verifies it.</td></tr>
+        <tr><td class="mono">R2</td><td><span class="pill planned">before exposing</span></td><td>Shells run as the same user as the server.</td><td>In Docker the shell can read the server's environment from <code>/proc/1/environ</code>. On systemd, <code>/etc/mindxyz/*.env</code> is <code>0640 root:mindxyz</code>, so the <code>mindxyz</code> user can read it. Removing secrets from the PTY environment only hides them from a casual <code>env</code>.</td><td>Run PTYs as a separate user that cannot read the server's files or <code>/proc</code> entries, for example through a small privileged spawn helper, or in a sibling container.</td><td><span class="pill pass">fixed</span> Confirmed: the secret was in <code>/proc/1</code>, <code>/7</code> and <code>/8</code>. Now a workspace host (files and terminals) runs in a sibling container or as <code>mindxyz</code>, and the server as <code>mindxyz-srv</code> with <code>ProtectProc=invisible</code>; no secrets, no cookie. Verified: 0 processes leak.</td></tr>
+        <tr><td class="mono">R3</td><td><span class="pill planned">before exposing</span></td><td>Terminals survive closed tabs but not a server restart or deploy.</td><td>Every upgrade, crash or <code>restart</code> kills running builds, which undercuts the reason for server-owned terminals.</td><td>Back each session with <code>tmux</code> or <code>dtach</code> and reattach on start-up; keep scrollback replay for the browser side.</td><td><span class="pill pass">fixed</span> Terminals live in the workspace host, which outlives server restarts, crashes, <code>rotate</code> and settings changes (tested). Upgrades still restart the host and end them.</td></tr>
+        <tr><td class="mono">R4</td><td><span class="pill integration">soon</span></td><td>The etag is built only from modification time and size.</td><td>A same-length edit within the file system's timestamp resolution passes the conflict check, so one save can overwrite another unseen.</td><td>Add the inode number and nanosecond mtime, or use a content hash for files under the 5 MB text limit.</td><td><span class="pill pass">fixed</span> SHA-256 of the content; saves to one file queued; the restored-mtime test gets a 409.</td></tr>
+        <tr><td class="mono">R5</td><td><span class="pill integration">soon</span></td><td>A session can't be revoked on its own.</td><td>A lost phone stays logged in for up to 7 days unless the secret is rotated, which logs out every device.</td><td>Store a session generation number on disk, put it in the cookie, and add "Log out other devices" to settings.</td><td><span class="pill pass">fixed</span> As suggested, and WebSockets opened with old cookies are closed. Persisted in <code>DATA_DIR</code> (a volume in Docker).</td></tr>
+        <tr><td class="mono">R6</td><td><span class="pill browser">later</span></td><td>Each client may watch up to 500 folders.</td><td>Several devices with wide trees can hit Linux's inotify watch limit, after which live updates silently stop.</td><td>Document <code>fs.inotify.max_user_watches</code>, and log a clear warning when chokidar reports <code>ENOSPC</code>.</td><td><span class="pill pass">fixed</span> Confirmed (errors were swallowed). Now logged, sent as <code>fs:watch-error</code>, shown as "Live updates paused" with polling every 5 s; the limit is documented.</td></tr>
+        <tr><td class="mono">R7</td><td><span class="pill browser">later</span></td><td>PathGuard checks a path, then uses it.</td><td>A symlink swapped in between could escape the workspace. It matters little in practice, because anyone logged in already has a shell.</td><td>Open with <code>O_NOFOLLOW</code> on the final part, or re-check the opened file descriptor's real path.</td><td><span class="pill pass">fixed</span> Confirmed. File operations now run in the workspace host as the terminal user, so a race reaches nothing that user can't already reach; temp files are created exclusively.</td></tr>
+        <tr><td class="mono">R8</td><td><span class="pill browser">docs</span></td><td>This page gives two modes for the systemd config file: <code>0640 root:mindxyz</code> in the deployment diagram and mode 600 in the install test.</td><td>A reader can't tell which is true, and the answer affects R2.</td><td>Check <code>install.sh</code> and correct whichever one is wrong.</td><td><span class="pill pass">fixed</span> A real bug: a root install wrote 0640 root:mindxyz. Now 0600 root:root, reset and verified on every run; the diagram is corrected.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p><strong>Found by the code check:</strong> E1, the dev settings in the repo root were inside the workspace too (moved to <code>~/.config/mindxyz/dev.env</code>). E2, the local stack mounts all of <code>~/projects</code> (kept by choice, documented). E3, a validly signed cookie could claim any expiry (now capped at 7 days).</p>
+
+  <h3>Suggested order</h3>
+  <ul class="tight">
+    <li><b>Now:</b> R1, a small change to <code>scripts/docker-local.sh</code> and the compose file, then rotate the secret and password once. <em>Done.</em></li>
+    <li><b>A "terminal isolation" phase:</b> R2 and R3 together, since both change how PTYs are started. <em>Done, with R7, as one split.</em></li>
+    <li><b>Alongside other work:</b> R4 and R5, then R6 to R8. <em>Done.</em></li>
+  </ul>
+</section>
+</main>
+</div>
+
+<script>
+(() => {
+  // [area, case, type, source]
+  const U = 'unit', I = 'integration', B = 'browser';
+  const S = 'packages/server/test/', W = 'packages/web/test/';
+  const rows = [
+    ['HTTP', 'GET /api/health is public and does not leak the workspace path', I, S + 'app.test.ts'],
+    ['HTTP', 'Sets a Content-Security-Policy header', I, S + 'app.test.ts'],
+    ['HTTP', 'Returns JSON 404 for unknown API routes', I, S + 'app.test.ts'],
+    ['HTTP', 'isSameOrigin matches host and port', U, S + 'app.test.ts'],
+    ['Auth', 'Rejects API calls without a session', I, S + 'auth.test.ts'],
+    ['Auth', 'Rejects login without the X-Requested-With header', I, S + 'auth.test.ts'],
+    ['Auth', 'Rejects cross-origin mutating requests', I, S + 'auth.test.ts'],
+    ['Auth', 'Right password issues an HttpOnly SameSite=Strict cookie', I, S + 'auth.test.ts'],
+    ['Auth', 'Rejects a tampered session cookie', I, S + 'auth.test.ts'],
+    ['Auth', 'Rejects WebSocket upgrades without a session', I, S + 'auth.test.ts'],
+    ['Auth', 'Rate-limits login attempts', I, S + 'auth.test.ts'],
+    ['Auth', 'Wrong password returns 401', I, S + 'auth.test.ts'],
+    ['Config', 'Development defaults with an ephemeral secret', U, S + 'config.test.ts'],
+    ['Config', 'Refuses to start in production without secrets', U, S + 'config.test.ts'],
+    ['Config', 'Accepts production config when secrets are present', U, S + 'config.test.ts'],
+    ['Config', 'Rejects an invalid port', U, S + 'config.test.ts'],
+    ['Config', 'TRUST_PROXY: local and private proxies by default in production, configurable', U, S + 'config.test.ts'],
+    ['Deploy', 'Bundled hash-password --raw prints one argon2id hash that verifies', I, S + 'hash-password.test.ts'],
+    ['Deploy', 'Bundled hash-password prints a ready-to-paste .env line by default', I, S + 'hash-password.test.ts'],
+    ['Deploy', 'Bundled hash-password rejects passwords under 8 characters', I, S + 'hash-password.test.ts'],
+    ['Files', 'Lists folders first, then files in natural order', I, S + 'fs.test.ts'],
+    ['Files', 'Lists a subfolder with client-relative paths', I, S + 'fs.test.ts'],
+    ['Files', 'Rejects traversal outside the workspace', I, S + 'fs.test.ts'],
+    ['Files', 'Returns 404 for a missing folder', I, S + 'fs.test.ts'],
+    ['Files', 'Reads text files with an etag', I, S + 'fs.test.ts'],
+    ['Files', 'Returns no content for binary files', I, S + 'fs.test.ts'],
+    ['Files', 'Refuses to read a directory', I, S + 'fs.test.ts'],
+    ['Files', 'Saves when the etag matches and returns a new etag', I, S + 'fs.test.ts'],
+    ['Files', '409 with the current etag when the file changed on disk', I, S + 'fs.test.ts'],
+    ['Files', 'R4: detects a same-length change whose old mtime was restored', I, S + 'fs.test.ts'],
+    ['Files', 'Only one of two saves based on the same version wins', I, S + 'fs.test.ts'],
+    ['Files', '409 when the file was deleted on disk', I, S + 'fs.test.ts'],
+    ['Files', 'Creates a new file when etag is null', I, S + 'fs.test.ts'],
+    ['Files', 'Keeps the file mode and leaves no temp files behind', I, S + 'fs.test.ts'],
+    ['Files', 'Writes through an in-workspace symlink without replacing it', I, S + 'fs.test.ts'],
+    ['Files', 'Write requires the CSRF header', I, S + 'fs.test.ts'],
+    ['Files', 'Creates files and folders, refuses to overwrite', I, S + 'fs.test.ts'],
+    ['Files', 'Renames, refusing to replace an existing entry', I, S + 'fs.test.ts'],
+    ['Files', 'Deletes files and folders but never the root', I, S + 'fs.test.ts'],
+    ['PathGuard', 'Resolves normal paths with or without a leading slash', U, S + 'pathGuard.test.ts'],
+    ['PathGuard', 'Allows paths that do not exist yet', U, S + 'pathGuard.test.ts'],
+    ['PathGuard', 'Rejects .. traversal', U, S + 'pathGuard.test.ts'],
+    ['PathGuard', 'Rejects a sibling folder whose name starts with the root name', U, S + 'pathGuard.test.ts'],
+    ['PathGuard', 'Rejects symlinks that escape the root, and paths beneath them', U, S + 'pathGuard.test.ts'],
+    ['PathGuard', 'Allows symlinks that stay inside the root', U, S + 'pathGuard.test.ts'],
+    ['PathGuard', 'Rejects dangling symlinks', U, S + 'pathGuard.test.ts'],
+    ['PathGuard', 'Rejects NUL bytes', U, S + 'pathGuard.test.ts'],
+    ['PathGuard', 'Converts back to client paths', U, S + 'pathGuard.test.ts'],
+    ['PathGuard', 'isInside does not treat "..foo" names as traversal', U, S + 'pathGuard.test.ts'],
+    ['Terminal', 'Runs a shell in the requested folder and streams output', I, S + 'ptyManager.test.ts'],
+    ['Terminal', 'Types the initial command for task terminals', I, S + 'ptyManager.test.ts'],
+    ['Terminal', 'Replays scrollback to a client that attaches later', I, S + 'ptyManager.test.ts'],
+    ['Terminal', 'Caps scrollback at the configured size', I, S + 'ptyManager.test.ts'],
+    ['Terminal', 'Reports exit and keeps the exited terminal listed', I, S + 'ptyManager.test.ts'],
+    ['Terminal', 'Kills a running terminal', I, S + 'ptyManager.test.ts'],
+    ['Terminal', 'Kills terminals left unattached past the idle TTL', U, S + 'ptyManager.test.ts'],
+    ['Terminal', 'Enforces the maximum number of terminals', U, S + 'ptyManager.test.ts'],
+    ['Terminal', 'shellEnv drops server secrets and pnpm variables, sets TERM', U, S + 'ptyManager.test.ts'],
+    ['Terminal', 'Secrets are really hidden from the shell', I, S + 'ptyManager.test.ts'],
+    ['Search', 'Fuzzy: the query must be a subsequence', U, S + 'search.test.ts'],
+    ['Search', 'Fuzzy: file-name prefix ranks above scattered path matches', U, S + 'search.test.ts'],
+    ['Search', 'Fuzzy: prefers word-boundary matches (camelCase, separators)', U, S + 'search.test.ts'],
+    ['Search', 'Fuzzy: still matches when the boundary pass would fail', U, S + 'search.test.ts'],
+    ['Search', 'Fuzzy: returns positions for highlighting', U, S + 'search.test.ts'],
+    ['Search', 'Fuzzy: ignores spaces in the query', U, S + 'search.test.ts'],
+    ['Search', 'Quick open lists files, honours .gitignore, skips .git', I, S + 'search.test.ts'],
+    ['Search', 'Text search with smart case, honours .gitignore, skips .git', I, S + 'search.test.ts'],
+    ['Search', 'Character (not byte) ranges for non-ASCII lines', I, S + 'search.test.ts'],
+    ['Search', 'Case-sensitive, whole-word and regex options', I, S + 'search.test.ts'],
+    ['Search', 'Query is literal text unless regex is on', I, S + 'search.test.ts'],
+    ['Search', 'Filters by include and exclude globs', I, S + 'search.test.ts'],
+    ['Search', 'A query starting with "-" cannot act as an rg flag', I, S + 'search.test.ts'],
+    ['Search', '400 with rg\'s message for an invalid regex', I, S + 'search.test.ts'],
+    ['Static/PWA', 'Hashed assets cached for a year (immutable)', I, S + 'static.test.ts'],
+    ['Static/PWA', 'Shell, service worker and manifest revalidate (no-cache)', I, S + 'static.test.ts'],
+    ['Static/PWA', 'Manifest served as application/manifest+json', I, S + 'static.test.ts'],
+    ['Static/PWA', 'Client routes get the shell without login; the API does not', I, S + 'static.test.ts'],
+    ['Static/PWA', 'Missing files answer 404, never the shell', I, S + 'static.test.ts'],
+    ['Tasks', 'Parses Makefile targets, skipping specials, patterns, assignments', U, S + 'tasks-git-transfer.test.ts'],
+    ['Tasks', 'Finds tasks for common build tools with the right runner and folder', I, S + 'tasks-git-transfer.test.ts'],
+    ['Tasks', 'Serves detected tasks over HTTP', I, S + 'tasks-git-transfer.test.ts'],
+    ['Git', 'Parses porcelain output including renames and untracked files', U, S + 'tasks-git-transfer.test.ts'],
+    ['Git', 'Reports branch and per-file status relative to the workspace', I, S + 'tasks-git-transfer.test.ts'],
+    ['Git', 'repo: false outside a repository', I, S + 'tasks-git-transfer.test.ts'],
+    ['Transfer', 'Uploads into a folder; skips existing names unless overwrite=1', I, S + 'tasks-git-transfer.test.ts'],
+    ['Transfer', 'Strips folder parts from uploaded file names', I, S + 'tasks-git-transfer.test.ts'],
+    ['Transfer', 'Refuses uploads outside the workspace or without the CSRF header', I, S + 'tasks-git-transfer.test.ts'],
+    ['Transfer', 'Downloads a file as an attachment', I, S + 'tasks-git-transfer.test.ts'],
+    ['Transfer', 'Downloads a folder as a .tar.gz with its files', I, S + 'tasks-git-transfer.test.ts'],
+    ['Transfer', 'Serves images for preview, sandboxing SVG', I, S + 'tasks-git-transfer.test.ts'],
+    ['WebSocket', 'Creates a terminal, runs a command, broadcasts the session list', I, S + 'terminal-ws.test.ts'],
+    ['WebSocket', 'Terminal keeps running after the client disconnects', I, S + 'terminal-ws.test.ts'],
+    ['WebSocket', 'Refuses a working folder outside the workspace', I, S + 'terminal-ws.test.ts'],
+    ['WebSocket', 'Reports unknown terminal ids as errors', I, S + 'terminal-ws.test.ts'],
+    ['WebSocket', 'Answers ping with pong', I, S + 'ws.test.ts'],
+    ['WebSocket', 'Replies with an error for invalid messages', I, S + 'ws.test.ts'],
+    ['WebSocket', 'Rejects connections from another origin', I, S + 'ws.test.ts'],
+    ['WebSocket', 'Sends fs:changed for watched folders only', I, S + 'ws.test.ts'],
+    ['WebSocket', 'Delivers events again after unwatch and re-watch', I, S + 'ws.test.ts'],
+    ['WebSocket', 'R6: tells clients to poll when watching hits the system limit, later clients too', I, S + 'ws.test.ts'],
+    ['WebSocket', 'R5: closes WebSockets when other devices are signed out (one process)', I, S + 'ws.test.ts'],
+    ['WebSocket', 'Stops watching when the client unsubscribes', I, S + 'ws.test.ts'],
+    ['Session', 'Accepts a fresh value of the current generation', U, S + 'session.test.ts'],
+    ['Session', 'Rejects other generations, fingerprints, expired and malformed values', U, S + 'session.test.ts'],
+    ['Session', 'E3: rejects an expiry later than a fresh login would give', U, S + 'session.test.ts'],
+    ['Session', 'Generation starts at 0, persists bumps with mode 600, reloads them', U, S + 'session.test.ts'],
+    ['Session', 'Generation kept in memory without a data folder', U, S + 'session.test.ts'],
+    ['Split mode', 'R2: workspace host refuses to start with the server secrets', U, S + 'split.test.ts'],
+    ['Split mode', 'Workspace host requires a socket path', U, S + 'split.test.ts'],
+    ['Split mode', 'Never forwards credentials or hop-by-hop headers to the host', U, S + 'split.test.ts'],
+    ['Split mode', 'Health reports the host; /api/auth/me reports its workspace', I, S + 'split.test.ts'],
+    ['Split mode', 'Session and CSRF still required in front of the host', I, S + 'split.test.ts'],
+    ['Split mode', 'Proxies reads, writes and errors; keeps the server\'s security headers', I, S + 'split.test.ts'],
+    ['Split mode', 'Streams multipart uploads through to the host', I, S + 'split.test.ts'],
+    ['Split mode', 'Rejects WebSocket upgrades without a session or from another origin', I, S + 'split.test.ts'],
+    ['Split mode', 'R3: terminals run in the host and survive a server restart', I, S + 'split.test.ts'],
+    ['Split mode', 'R5: signing out other devices closes their WebSockets; fresh cookie works', I, S + 'split.test.ts'],
+    ['Split mode', 'Host down: 502, and health reports it', I, S + 'split.test.ts'],
+    ['Protocol', 'Accepts a valid ping', U, 'packages/shared/test/protocol.test.ts'],
+    ['Protocol', 'Rejects malformed JSON', U, 'packages/shared/test/protocol.test.ts'],
+    ['Protocol', 'Rejects unknown message types', U, 'packages/shared/test/protocol.test.ts'],
+    ['Protocol', 'Rejects out-of-range terminal sizes', U, 'packages/shared/test/protocol.test.ts'],
+    ['Editor', 'detectLanguage maps build and source files (table-driven, one case per file name)', U, W + 'languages.test.ts'],
+    ['PWA', 'Precache lists every shell file except source maps, sorted', U, W + 'pwa.test.ts'],
+    ['PWA', 'Version changes when any cached file changes, and only then', U, W + 'pwa.test.ts'],
+    ['PWA', 'Service worker template has both placeholders filled in', U, W + 'pwa.test.ts'],
+    ['PWA', 'Service worker never intercepts the API or the WebSocket', U, W + 'pwa.test.ts'],
+    ['Search UI', 'Excerpt keeps ranges on the match after trimming indentation', U, W + 'search-ui.test.ts'],
+    ['Search UI', 'Long lines are windowed around the first match', U, W + 'search-ui.test.ts'],
+    ['Search UI', 'parseGoTo parses path:line[:col]', U, W + 'search-ui.test.ts'],
+    ['Key bar', 'Ctrl+letter becomes the control code', U, W + 'terminal-keys.test.ts'],
+    ['Key bar', 'Alt prefixes Escape', U, W + 'terminal-keys.test.ts'],
+    ['Key bar', 'Multi-character input is left alone except for Alt', U, W + 'terminal-keys.test.ts'],
+    ['Socket', 'Reports status changes and pings on open', U, W + 'ws.test.ts'],
+    ['Socket', 'Reconnects with exponential backoff, resets after success', U, W + 'ws.test.ts'],
+    ['Socket', 'Queues messages while disconnected, flushes on open', U, W + 'ws.test.ts'],
+    ['Socket', 'Dispatches typed messages and ignores invalid ones', U, W + 'ws.test.ts'],
+    ['Socket', 'Does not reconnect after close()', U, W + 'ws.test.ts'],
+    ['Socket', 'Backoff grows and caps at 30 s', U, W + 'ws.test.ts'],
+    // Browser: Phase 4 (dev server, desktop then phone)
+    ...[
+      'Ctrl+P opens Go to file', 'Fuzzy result: README.md first', 'Enter opens the file',
+      'path:line jumps to line 5', 'Ctrl+Shift+F focuses search', 'Search finds matches',
+      'Match is highlighted', '.gitignore respected (no node_modules, dist)',
+      'Clicking a result opens the file at the match', 'Opens on the right line',
+      'Invalid regex shows an error', 'Git branch shown in the top bar', 'Untracked files decorated',
+      'Ctrl+Shift+B lists detected tasks', 'Free text offers to run a command',
+      'Task runs in a new terminal', 'Settings dialog opens', 'Theme switch applies dark',
+      'Drag-and-drop upload: file appears in tree', 'Uploaded content is on disk',
+      'Download returns an attachment', 'Folder download is gzip', 'PNG opens as image preview',
+      'Phone: search view keeps the query and results', 'Phone: palette opens a file and switches to Editor',
+    ].map((c) => ['Phase 4 UI', c, B, 'cdp-p4.ps1']),
+    // Browser: Phase 5 (production build on :3100)
+    ...[
+      'Production login', 'Manifest: standalone, 4 icons', 'Icons served as PNG', 'apple-touch-icon linked',
+      'Service worker activates', 'Page is controlled after reload', 'Shell precached, no API responses cached',
+      'No update toast on first install', 'Hashed asset cache header', 'Server down: shell loads from cache',
+      'Offline screen explains the problem', 'Try again reconnects into the IDE', 'Update: Reload offered',
+      'After reload: new build, no toast', 'Back: views add a single history entry', 'Back: Terminal → Editor',
+      'Back: Editor → Files', 'No guard left, next Back leaves', 'Delete asks for confirmation',
+      'Back closes the dialog as Cancel', 'File not deleted, still on Files', 'Back closes the palette',
+      'Touch swipe scrolls the terminal back', 'Select opens the terminal text sheet',
+      'Text sheet scrolled to the latest output', 'Text sheet is selectable',
+      'Back closes the sheet, stays on Terminal',
+    ].map((c) => ['Phase 5 PWA/mobile', c, B, 'cdp-p5.ps1']),
+    // Production smoke
+    ...[
+      'Production login (mx_session)', 'Production serves the SPA',
+      'CSP allows xterm/CodeMirror inline styles, no inline scripts',
+      'Terminal works in the production bundle (node-pty loads)',
+      'Shell sees neither NODE_ENV=production nor SESSION_SECRET',
+    ].map((c) => ['Prod smoke', c, B, 'prod-smoke.sh']),
+    // Deploy: Docker image and the compose stack through Caddy (https://localhost)
+    ...[
+      'Image builds; runs as uid 1000 (node)', 'Image has node, pnpm, rg, git, tar, gcc, make, python3, tini',
+      'Bundled password hasher works inside the image', 'Server refuses to start without secrets',
+      'Compose file and Caddyfile validate', 'Container health check reports healthy',
+      'Health check through Caddy over HTTPS', 'HSTS and CSP headers present',
+      'sw.js and the page are no-cache; hashed assets immutable and zstd-compressed',
+      'Plain HTTP on :80 redirects (308) to HTTPS', 'Port 3000 is not reachable from the host',
+      'Login over HTTPS sets the __Host- cookie', 'Terminal over WSS runs as node',
+      'Shell cannot see SESSION_SECRET or NODE_ENV=production', 'rg, git and node available in the terminal',
+      'Files written in the container belong to the host user', 'Workspace and home survive restart and down/up',
+    ].map((c) => ['Docker', c, 'deploy', 'compose-test.sh']),
+    // Deploy: install.sh without root (--no-service --prefix)
+    ...[
+      'shellcheck clean', 'Builds a release with app/ and web/ and points current at it',
+      'Config created with mode 600, secret and hash filled in', 'Re-run upgrades, keeps the config, switches current',
+      'Rendered unit passes systemd-analyze verify', 'Installed release: health, login and SPA',
+      'Installed release: terminal runs, no secret in the shell, tools present',
+      'Uninstall --purge removes the install and keeps the workspace',
+    ].map((c) => ['systemd', c, 'deploy', 'install-test.sh']),
+    // Deploy: Phase 7 local run (scripts/docker-local.sh against the long-running stack)
+    ...[
+      'shellcheck clean', 'First up creates deploy/.env with mode 600, ignored by git',
+      'Login over WSS through Caddy sets the __Host- cookie', 'Terminal runs as node, no secret in the shell, rg, git and node present',
+      'Repo visible inside the container at /workspace/mindxyz', 'From Windows: health, HSTS and :80 → 308 at https://localhost',
+      'restart and down/up keep the home volume', 'A second up leaves an existing deploy/.env unchanged',
+      'cert saves Caddy\'s root CA; an unknown command exits 1',
+    ].map((c) => ['Local Docker', c, 'deploy', 'docker-local.sh']),
+    // Deploy: Phase 8 security fixes, against the live split stack and install.sh
+    ...[
+      'R1: old deploy/.env moved to ~/.config/mindxyz/local.env (mode 600); check passes',
+      'R2: only the server container holds SESSION_SECRET and the hash',
+      'R2: from a terminal, no process exposes the secrets and the server is not visible',
+      'Smoke through Caddy 7/7, including 0 processes leaking secrets', 'tini is PID 1 in both containers',
+      'R3: a command started before a server restart finishes after it',
+      'rotate: new secret and password, workspace container (terminals) kept',
+      'R5: other device signed out, fresh cookie works; generation survives a restart',
+    ].map((c) => ['Phase 8 Docker', c, 'deploy', 'docker-verify.sh']),
+    ...[
+      'shellcheck clean (install.sh, docker-local.sh)', 'Secrets file 600, workspace.env 644 with no secrets',
+      'Both rendered units pass systemd-analyze verify', 'Host + server run as two processes; health reports the host',
+      'Workspace host refuses SESSION_SECRET', 'Dev run loads ~/.config/mindxyz/dev.env',
+    ].map((c) => ['Phase 8 systemd/dev', c, 'deploy', 'install-test.sh']),
+  ];
+
+  const prefix = { unit: 'U', integration: 'I', browser: 'B', deploy: 'D' };
+  const seen = { unit: 0, integration: 0, browser: 0, deploy: 0 };
+  const body = document.querySelector('#test-table tbody');
+  const frag = document.createDocumentFragment();
+  for (const [area, name, type, source] of rows) {
+    const tr = document.createElement('tr');
+    const id = prefix[type] + String(++seen[type]).padStart(3, '0');
+    tr.dataset.type = type;
+    tr.dataset.text = (id + ' ' + area + ' ' + name + ' ' + source).toLowerCase();
+    const cells = [
+      [id, 'mono'], [area, ''], [name, ''], [null, ''], [source.replace(/^packages\//, ''), 'mono'], [null, ''],
+    ];
+    cells.forEach(([text, cls], i) => {
+      const td = document.createElement('td');
+      if (cls) td.className = cls;
+      if (i === 3) td.innerHTML = '<span class="pill ' + type + '">' + type + '</span>';
+      else if (i === 5) td.innerHTML = '<span class="pill pass">pass</span>';
+      else td.textContent = text;
+      tr.appendChild(td);
+    });
+    frag.appendChild(tr);
+  }
+  body.appendChild(frag);
+
+  const filter = document.getElementById('test-filter');
+  const typeSel = document.getElementById('test-type');
+  const count = document.getElementById('test-count');
+  const apply = () => {
+    const q = filter.value.trim().toLowerCase();
+    const t = typeSel.value;
+    let shown = 0;
+    for (const tr of body.rows) {
+      const ok = (!t || tr.dataset.type === t) && (!q || tr.dataset.text.includes(q));
+      tr.hidden = !ok;
+      if (ok) shown++;
+    }
+    count.textContent = shown + ' of ' + body.rows.length + ' cases shown';
+  };
+  filter.addEventListener('input', apply);
+  typeSel.addEventListener('change', apply);
+  apply();
+})();
+</script>
+</body>
+</html>

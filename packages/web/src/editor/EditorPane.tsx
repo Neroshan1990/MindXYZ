@@ -1,0 +1,241 @@
+import { useEffect, useRef } from 'react';
+import { api } from '../api/endpoints';
+import { download } from '../explorer/actions';
+import { openPalette } from '../palette/Palette';
+import { baseName, setState, useStore, type Tab } from '../store';
+import { confirmDialog } from '../ui/dialogs';
+import { CloseIcon } from '../ui/icons';
+import { LANGUAGE_LABELS, detectLanguage } from './languages';
+import {
+  attachView,
+  closeDoc,
+  detachView,
+  reloadDoc,
+  remeasure,
+  runCommand,
+  saveDoc,
+  showDoc,
+} from './session';
+
+const IMAGE_EXT = /\.(png|jpe?g|gif|webp|avif|bmp|ico|svg)$/i;
+const isImage = (path: string) => IMAGE_EXT.test(path);
+
+async function requestClose(tab: Tab) {
+  if (tab.dirty) {
+    const ok = await confirmDialog({
+      title: 'Discard unsaved changes?',
+      message: `${tab.path} has changes that have not been saved.`,
+      okLabel: 'Discard',
+      danger: true,
+    });
+    if (!ok) return;
+  }
+  closeDoc(tab.path);
+}
+
+export function EditorPane() {
+  const tabs = useStore((s) => s.tabs);
+  const activePath = useStore((s) => s.activePath);
+  const mobileView = useStore((s) => s.mobileView);
+  const active = tabs.find((t) => t.path === activePath);
+  const hostRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    attachView(hostRef.current!);
+    return detachView;
+  }, []);
+
+  useEffect(() => {
+    if (active?.status === 'ready') showDoc(active.path);
+  }, [active?.path, active?.status]);
+
+  // The pane is display:none on mobile while another view is shown; re-measure on return.
+  useEffect(() => {
+    if (mobileView === 'editor') remeasure();
+  }, [mobileView]);
+
+  return (
+    <div className="editor-pane">
+      {tabs.length > 0 && <TabBar tabs={tabs} activePath={activePath} />}
+      {active && <Toolbar tab={active} />}
+      {active?.conflict && <ConflictBanner tab={active} />}
+      <div className="editor-body">
+        <div ref={hostRef} className="cm-host" hidden={active?.status !== 'ready'} />
+        {!active && (
+          <div className="editor-msg">
+            <p>No file open.</p>
+            <p className="muted-text">
+              Pick a file in the explorer, or press Ctrl+P to go to a file. Ctrl+S saves.
+            </p>
+            <button className="btn" onClick={() => openPalette('files')}>
+              Go to file…
+            </button>
+          </div>
+        )}
+        {active?.status === 'loading' && <div className="editor-msg">Loading…</div>}
+        {(active?.status === 'binary' || active?.status === 'tooLarge') &&
+          (isImage(active.path) && active.status === 'binary' ? (
+            <div className="image-preview">
+              <img
+                src={`${api.rawUrl(active.path)}&v=${active.etag ?? ''}`}
+                alt={baseName(active.path)}
+              />
+            </div>
+          ) : (
+            <div className="editor-msg">
+              <p>
+                {active.status === 'binary'
+                  ? 'This is a binary file and cannot be edited as text.'
+                  : 'This file is larger than 5 MB and is not opened in the editor.'}
+              </p>
+              <button className="btn" onClick={() => download(active.path)}>
+                Download
+              </button>
+            </div>
+          ))}
+        {active?.status === 'error' && (
+          <div className="editor-msg error">
+            <p>Could not open this file: {active.error}</p>
+            <button className="btn" onClick={() => closeDoc(active.path)}>
+              Close tab
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function TabBar({ tabs, activePath }: { tabs: Tab[]; activePath: string | null }) {
+  const listRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    listRef.current
+      ?.querySelector('.tab.active')
+      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [activePath]);
+
+  return (
+    <div className="tabbar" role="tablist" ref={listRef}>
+      {tabs.map((t) => (
+        <div
+          key={t.path}
+          role="tab"
+          aria-selected={t.path === activePath}
+          tabIndex={0}
+          className={`tab${t.path === activePath ? ' active' : ''}${t.dirty ? ' dirty' : ''}`}
+          title={t.path}
+          onClick={() => setState({ activePath: t.path })}
+          onKeyDown={(e) =>
+            (e.key === 'Enter' || e.key === ' ') && setState({ activePath: t.path })
+          }
+          onAuxClick={(e) => e.button === 1 && void requestClose(t)}
+        >
+          <span className="tab-name">{baseName(t.path)}</span>
+          {t.conflict && (
+            <span className="tab-warn" title="Changed on disk">
+              !
+            </span>
+          )}
+          <button
+            className="tab-close"
+            aria-label={`Close ${baseName(t.path)}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              void requestClose(t);
+            }}
+          >
+            <span className="dirty-dot" aria-hidden />
+            <CloseIcon className="x" />
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Toolbar({ tab }: { tab: Tab }) {
+  const wrap = useStore((s) => s.wrap);
+  const ready = tab.status === 'ready';
+  return (
+    <div className="toolbar">
+      <span className="crumbs" title={tab.path}>
+        {tab.path}
+      </span>
+      <span className="toolbar-status">
+        {[
+          tab.saving ? 'Saving…' : tab.dirty ? 'Unsaved' : '',
+          LANGUAGE_LABELS[detectLanguage(tab.path)],
+        ]
+          .filter(Boolean)
+          .join(' · ')}
+      </span>
+      <div className="icon-buttons">
+        <button disabled={!ready} title="Undo" aria-label="Undo" onClick={() => runCommand('undo')}>
+          ↶
+        </button>
+        <button disabled={!ready} title="Redo" aria-label="Redo" onClick={() => runCommand('redo')}>
+          ↷
+        </button>
+        <button
+          disabled={!ready}
+          title="Find (Ctrl+F)"
+          aria-label="Find"
+          onClick={() => runCommand('search')}
+        >
+          ⌕
+        </button>
+        <button
+          className={wrap ? 'on' : ''}
+          title="Toggle word wrap"
+          aria-label="Word wrap"
+          aria-pressed={wrap}
+          onClick={() => setState({ wrap: !wrap })}
+        >
+          ↩
+        </button>
+        <button
+          className="save"
+          disabled={!ready || tab.saving || (!tab.dirty && !tab.conflict)}
+          title="Save (Ctrl+S)"
+          onClick={() => void saveDoc(tab.path)}
+        >
+          Save
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function ConflictBanner({ tab }: { tab: Tab }) {
+  if (tab.conflict === 'deleted') {
+    return (
+      <div className="banner warn" role="alert">
+        <span>This file was deleted on disk.</span>
+        {tab.status === 'ready' && (
+          <button className="btn" onClick={() => void saveDoc(tab.path, { force: true })}>
+            Save to recreate
+          </button>
+        )}
+        <button className="btn" onClick={() => closeDoc(tab.path)}>
+          Close tab
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className="banner warn" role="alert">
+      <span>
+        {tab.dirty
+          ? 'The file changed on disk and you have unsaved changes.'
+          : 'The file changed on disk.'}
+      </span>
+      <button className="btn" onClick={() => void reloadDoc(tab.path)}>
+        {tab.dirty ? 'Discard mine, reload' : 'Reload'}
+      </button>
+      <button className="btn danger" onClick={() => void saveDoc(tab.path, { force: true })}>
+        Overwrite with mine
+      </button>
+    </div>
+  );
+}

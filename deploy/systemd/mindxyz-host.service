@@ -1,0 +1,39 @@
+# The MindXYZ workspace host: files, search, git and terminals, as the unprivileged `mindxyz` user
+# and with no secrets. Installed by deploy/install.sh (fills in @NODE@, @PREFIX@, @WSCONFIG@).
+# Restarting mindxyz.service leaves it, and the terminals, running; stopping this unit ends them.
+[Unit]
+Description=MindXYZ web IDE (workspace host and terminals)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=mindxyz
+Group=mindxyz
+WorkingDirectory=@PREFIX@/current/app
+# Workspace settings only (0644). The secrets file is never given to this unit.
+EnvironmentFile=@WSCONFIG@
+Environment=NODE_ENV=production HOST_SOCKET=/run/mindxyz/host.sock
+# /run/mindxyz, mindxyz:mindxyz 0750: only the host and members of the group (the server) get in.
+RuntimeDirectory=mindxyz
+RuntimeDirectoryMode=0750
+ExecStart=@NODE@ @PREFIX@/current/app/dist/host.js
+Restart=on-failure
+RestartSec=3
+# Stopping ends the host and every terminal it started (the whole cgroup).
+TimeoutStopSec=15
+LimitNOFILE=65536
+
+# Hardening that still leaves a usable development shell in the terminals.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+# Terminals cannot see other users' processes (including the server's).
+ProtectProc=invisible
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+
+[Install]
+WantedBy=multi-user.target

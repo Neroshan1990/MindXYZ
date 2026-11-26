@@ -1,0 +1,134 @@
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import Fastify, { type FastifyInstance } from 'fastify';
+import helmet from '@fastify/helmet';
+import fastifyStatic from '@fastify/static';
+import type { HealthResponse, HostInfo } from '@mindxyz/shared';
+import { registerAuth } from './auth';
+import type { Config } from './config';
+import { errorHandler } from './http';
+import { hostGet, registerHostProxy } from './proxy';
+import { registerWebsocket, registerWorkspace } from './workspace';
+import pkg from '../package.json' with { type: 'json' };
+
+export { isSameOrigin } from './http';
+
+/**
+ * Build files under assets/ have content hashes in their names and never change. Everything
+ * else (index.html, sw.js, the manifest, icons) must be revalidated so a deploy shows up at once.
+ */
+export function staticCacheControl(webDist: string, filePath: string): string {
+  const rel = path.relative(webDist, filePath).split(path.sep);
+  return rel[0] === 'assets' ? 'public, max-age=31536000, immutable' : 'no-cache';
+}
+
+export interface AppOptions {
+  /** Login attempts allowed per IP per minute (tests raise it). */
+  loginRateLimit?: number;
+}
+
+const localInfo = (root: string): HostInfo => ({
+  workspaceRoot: root,
+  workspaceName: path.basename(root) || root,
+});
+
+/**
+ * The server: login, the web app and, depending on config.hostSocket,
+ * - split mode: proxies workspace requests to a separate workspace host (dist/host.js) that runs
+ *   as a user without access to this process's secrets. Used by the Docker and systemd setups.
+ * - single-process mode: serves the workspace itself. Terminals then run as this process's user
+ *   and can read its secrets, so it is meant for development.
+ */
+export async function buildApp(config: Config, opts: AppOptions = {}): Promise<FastifyInstance> {
+  const app = Fastify({
+    logger: { level: config.logLevel },
+    trustProxy: config.trustProxy,
+  });
+  app.setErrorHandler(errorHandler);
+
+  await app.register(helmet, {
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'"],
+        // CodeMirror and xterm.js inject style elements at runtime.
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        imgSrc: ["'self'", 'data:', 'blob:'],
+        connectSrc: ["'self'"],
+        fontSrc: ["'self'", 'data:'],
+        objectSrc: ["'none'"],
+        frameAncestors: ["'none'"],
+        baseUri: ["'self'"],
+        formAction: ["'self'"],
+      },
+    },
+    crossOriginEmbedderPolicy: false,
+  });
+
+  const socketPath = config.hostSocket;
+  if (!socketPath) await registerWebsocket(app); // before the auth hook; see registerWebsocket
+  const auth = await registerAuth(app, {
+    config,
+    version: pkg.version,
+    loginRateLimit: opts.loginRateLimit,
+    workspaceInfo: socketPath
+      ? () => hostGet<HostInfo>(socketPath, '/host/info')
+      : async () => localInfo(config.workspaceRoot),
+  });
+
+  // Health checks (Docker, install.sh, monitors) poll this often; keep them out of the info log.
+  app.get('/api/health', { logLevel: 'warn' }, async (): Promise<HealthResponse> => {
+    let workspace: HealthResponse['workspace'] = 'in-process';
+    if (socketPath) {
+      workspace = await hostGet(socketPath, '/host/health', 1000).then(
+        () => 'ok' as const,
+        () => 'down' as const,
+      );
+    }
+    return { ok: true, version: pkg.version, workspace };
+  });
+
+  if (socketPath) {
+    await registerHostProxy(app, { socketPath, auth });
+  } else {
+    if (config.env === 'production') {
+      app.log.warn(
+        "Running files and terminals in this process: terminals can read this server's secrets. " +
+          'Deployments should run dist/host.js as a separate user and set HOST_SOCKET.',
+      );
+    }
+    await registerWorkspace(app, config);
+    // Connections opened with revoked cookies must not stay open: close them all, and the
+    // device that signed the others out reconnects with its fresh cookie.
+    auth.onRevoke(() => {
+      for (const client of app.websocketServer.clients) client.close(4001, 'Signed out');
+    });
+  }
+
+  const hasWebBuild = existsSync(path.join(config.webDist, 'index.html'));
+  if (hasWebBuild) {
+    await app.register(fastifyStatic, {
+      root: config.webDist,
+      wildcard: false,
+      setHeaders: (reply, filePath) => {
+        reply.header('cache-control', staticCacheControl(config.webDist, filePath));
+      },
+    });
+  } else if (config.env === 'production') {
+    app.log.warn(`No web build at ${config.webDist}; run "pnpm build" first.`);
+  }
+
+  app.setNotFoundHandler((req, reply) => {
+    const url = req.url.split('?')[0] ?? '';
+    // SPA fallback: unknown page routes serve index.html. Missing files (an old build's
+    // /assets/x.js, a typo'd icon) stay 404 so HTML is never served, or cached, as a script.
+    const isFile = url.startsWith('/assets/') || /\.[^/]*$/.test(url);
+    const isPage = !url.startsWith('/api') && url !== '/ws' && !isFile;
+    if (hasWebBuild && req.method === 'GET' && isPage) {
+      return reply.sendFile('index.html');
+    }
+    return reply.code(404).send({ error: 'Not found' });
+  });
+
+  return app;
+}

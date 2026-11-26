@@ -1,0 +1,52 @@
+# The MindXYZ server: login, secrets, web app. Installed by deploy/install.sh, which fills in
+# @NODE@, @PREFIX@ and @CONFIG@. Files and terminals run in mindxyz-host.service as another user.
+[Unit]
+Description=MindXYZ web IDE (server)
+After=network-online.target mindxyz-host.service
+Wants=network-online.target mindxyz-host.service
+
+[Service]
+Type=simple
+# Its own user: terminals run as `mindxyz` and cannot read this process's environment or files.
+User=mindxyz-srv
+Group=mindxyz-srv
+# Membership of the `mindxyz` group lets it open the workspace host's socket.
+SupplementaryGroups=mindxyz
+WorkingDirectory=@PREFIX@/current/app
+# 0600 root:root. systemd reads it as root before switching user, so no user can read the file.
+EnvironmentFile=@CONFIG@
+Environment=NODE_ENV=production WEB_DIST=@PREFIX@/current/web
+Environment=HOST_SOCKET=/run/mindxyz/host.sock DATA_DIR=/var/lib/mindxyz-srv
+StateDirectory=mindxyz-srv
+StateDirectoryMode=0700
+ExecStart=@NODE@ @PREFIX@/current/app/dist/index.js
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=15
+LimitNOFILE=65536
+
+# The server never runs user code, so it can be locked down hard.
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+# Other users (the terminals) cannot see this service's processes, and it cannot see theirs.
+ProtectProc=invisible
+ProcSubset=pid
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictSUIDSGID=true
+RestrictNamespaces=true
+RestrictRealtime=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

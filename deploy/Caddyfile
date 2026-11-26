@@ -1,0 +1,15 @@
+# Caddy for the Docker Compose setup. MINDXYZ_DOMAIN comes from deploy/.env.
+# A public domain gets a Let's Encrypt certificate automatically (ports 80 and 443 must reach
+# this host). "localhost" uses Caddy's own local CA, for testing.
+{$MINDXYZ_DOMAIN} {
+	encode zstd gzip
+
+	# WebSockets (/ws) are proxied automatically, and the Host header is kept, which MindXYZ's
+	# same-origin checks rely on.
+	reverse_proxy mindxyz:3000
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+}
