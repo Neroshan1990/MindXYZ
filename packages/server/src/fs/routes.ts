@@ -14,6 +14,8 @@ import {
   type FsEntry,
   type WriteResult,
 } from '@mindxyz/shared';
+import { setAuditDetail } from '../audit';
+import { ChangeFeed } from '../changes';
 import { HttpError, parseInput } from '../http';
 import type { PathGuard } from './pathGuard';
 
@@ -76,7 +78,11 @@ async function lexists(abs: string): Promise<boolean> {
   );
 }
 
-export async function registerFsRoutes(app: FastifyInstance, guard: PathGuard) {
+export async function registerFsRoutes(
+  app: FastifyInstance,
+  guard: PathGuard,
+  changes: ChangeFeed = new ChangeFeed(),
+) {
   const notRoot = (abs: string, what: string) => {
     if (abs === guard.root) throw new HttpError(400, `Cannot ${what} the workspace root`);
   };
@@ -134,8 +140,13 @@ export async function registerFsRoutes(app: FastifyInstance, guard: PathGuard) {
   app.put(
     '/api/fs/write',
     { bodyLimit: MAX_TEXT_FILE_BYTES * 2 },
-    async (req): Promise<WriteResult> => {
+    async (req, reply): Promise<WriteResult> => {
       const body = parseInput(WriteRequest, req.body);
+      setAuditDetail(reply, {
+        path: body.path,
+        bytes: Buffer.byteLength(body.content),
+        ...(body.force ? { force: true } : {}),
+      });
       const abs = await guard.resolve(body.path);
       notRoot(abs, 'write to');
       return withPathLock(abs, async () => {
@@ -172,6 +183,7 @@ export async function registerFsRoutes(app: FastifyInstance, guard: PathGuard) {
         }
 
         const st = await fs.stat(target);
+        changes.emit(guard.toRel(abs), current ? 'change' : 'add');
         return {
           path: guard.toRel(abs),
           etag: etagOfContent(bytes),
@@ -182,36 +194,46 @@ export async function registerFsRoutes(app: FastifyInstance, guard: PathGuard) {
     },
   );
 
-  app.post('/api/fs/create', async (req) => {
+  app.post('/api/fs/create', async (req, reply) => {
     const body = parseInput(CreateRequest, req.body);
+    setAuditDetail(reply, { path: body.path, type: body.type });
     const abs = await guard.resolve(body.path);
     if (body.type === 'dir') await fs.mkdir(abs);
     else await fs.writeFile(abs, '', { flag: 'wx' });
+    changes.emit(guard.toRel(abs), body.type === 'dir' ? 'addDir' : 'add');
     return { ok: true, path: guard.toRel(abs) };
   });
 
-  app.post('/api/fs/rename', async (req) => {
+  app.post('/api/fs/rename', async (req, reply) => {
     const body = parseInput(RenameRequest, req.body);
+    setAuditDetail(reply, { from: body.from, to: body.to });
     const from = await guard.resolve(body.from);
     const to = await guard.resolve(body.to);
     notRoot(from, 'rename');
-    if (!(await lexists(from))) throw new HttpError(404, 'Not found');
+    const st = await fs.lstat(from).catch(() => null);
+    if (!st) throw new HttpError(404, 'Not found');
     if (await lexists(to))
       throw new HttpError(409, 'A file or folder with that name already exists');
     if (to.startsWith(from + path.sep))
       throw new HttpError(400, 'Cannot move a folder into itself');
     await fs.rename(from, to);
+    const isDir = st.isDirectory();
+    changes.emit(guard.toRel(from), isDir ? 'unlinkDir' : 'unlink');
+    changes.emit(guard.toRel(to), isDir ? 'addDir' : 'add');
     return { ok: true, path: guard.toRel(to) };
   });
 
-  app.post('/api/fs/delete', async (req) => {
+  app.post('/api/fs/delete', async (req, reply) => {
     const body = parseInput(DeleteRequest, req.body);
+    setAuditDetail(reply, { path: body.path });
     const abs = guard.toAbs(body.path);
     notRoot(abs, 'delete');
     // Check the parent, not the entry: deleting a symlink removes only the link itself.
     await guard.resolve(guard.toRel(path.dirname(abs)));
-    if (!(await lexists(abs))) throw new HttpError(404, 'Not found');
+    const st = await fs.lstat(abs).catch(() => null);
+    if (!st) throw new HttpError(404, 'Not found');
     await fs.rm(abs, { recursive: true });
+    changes.emit(guard.toRel(abs), st.isDirectory() ? 'unlinkDir' : 'unlink');
     return { ok: true };
   });
 }

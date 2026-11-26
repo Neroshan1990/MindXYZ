@@ -1,11 +1,19 @@
 import type { FastifyInstance } from 'fastify';
 import websocket from '@fastify/websocket';
-import type { GitStatusResponse, TasksResponse } from '@mindxyz/shared';
+import {
+  PathQuery,
+  type GitFileResponse,
+  type GitStatusResponse,
+  type TasksResponse,
+} from '@mindxyz/shared';
+import { ChangeFeed } from './changes';
 import type { WorkspaceConfig } from './config';
+import { registerExecRoute } from './exec';
 import { PathGuard } from './fs/pathGuard';
 import { registerFsRoutes } from './fs/routes';
 import { registerTransferRoutes } from './fs/transfer';
-import { gitStatus } from './git/status';
+import { gitFile, gitStatus } from './git/status';
+import { parseInput } from './http';
 import { registerSearchRoutes } from './search/routes';
 import { detectTasks } from './tasks/detect';
 import { registerWs } from './ws';
@@ -24,8 +32,8 @@ export interface WorkspaceOptions {
 }
 
 /**
- * Everything that touches the workspace: file, search, task and git routes, and the /ws hub with
- * terminals and file watching. Mounted by the workspace host (split mode, the default for
+ * Everything that touches the workspace: file, search, task, git and exec routes, and the /ws hub
+ * with terminals and file watching. Mounted by the workspace host (split mode, the default for
  * deployments) or directly by the server (single-process mode, used in development and tests).
  * Authentication is not done here: the caller puts it in front.
  */
@@ -38,13 +46,21 @@ export async function registerWorkspace(
   if (!app.hasDecorator('websocketServer')) await registerWebsocket(app);
 
   const guard = new PathGuard(config.workspaceRoot);
-  await registerFsRoutes(app, guard);
-  await registerTransferRoutes(app, guard, { maxUploadBytes: config.maxUploadMb * 1024 * 1024 });
+  const changes = new ChangeFeed();
+  await registerFsRoutes(app, guard, changes);
+  await registerTransferRoutes(app, guard, {
+    maxUploadBytes: config.maxUploadMb * 1024 * 1024,
+    changes,
+  });
   await registerSearchRoutes(app, guard, { rgPath: config.rgPath });
   app.get('/api/tasks', async (): Promise<TasksResponse> => ({
     tasks: await detectTasks(guard.root),
   }));
   app.get('/api/git/status', async (): Promise<GitStatusResponse> => gitStatus(guard));
+  app.get('/api/git/file', async (req): Promise<GitFileResponse> => {
+    const { path } = parseInput(PathQuery, req.query);
+    return gitFile(guard, path);
+  });
   const hub = registerWs(app, guard, {
     terminal: {
       shell: config.shell,
@@ -52,7 +68,9 @@ export async function registerWorkspace(
       maxSessions: config.maxTerminals,
     },
     sweepIntervalMs: opts.sweepIntervalMs,
+    changes,
   });
+  registerExecRoute(app, { guard, terminals: hub.terminals, announce: hub.announceTerminals });
   app.decorate('workspaceHub', hub);
   return hub;
 }

@@ -4,6 +4,7 @@ import { api } from '../api/endpoints';
 import { resetSettings, updateSettings, useSettings, type Settings } from '../settings';
 import { setState, useStore } from '../store';
 import { registerOverlay } from '../ui/overlays';
+import { ActivitySection, SecretsSection } from './ServerSections';
 
 const useOpen = create<{ open: boolean }>()(() => ({ open: false }));
 export const openSettings = () => useOpen.setState({ open: true });
@@ -153,6 +154,8 @@ export function SettingsDialog() {
           Ctrl+Shift+B run task · Ctrl+` terminal · Ctrl+S save
         </p>
         <SignOutOthers />
+        <SecretsSection />
+        <ActivitySection />
         <div className="dialog-actions">
           <button className="btn" onClick={resetSettings}>
             Reset

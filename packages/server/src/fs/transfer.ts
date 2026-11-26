@@ -8,6 +8,8 @@ import multipart from '@fastify/multipart';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { PathQuery } from '@mindxyz/shared';
+import { setAuditDetail } from '../audit';
+import { ChangeFeed } from '../changes';
 import { HttpError, parseInput } from '../http';
 import type { PathGuard } from './pathGuard';
 
@@ -48,21 +50,24 @@ function safeUploadName(raw: string): string {
 export async function registerTransferRoutes(
   app: FastifyInstance,
   guard: PathGuard,
-  opts: { maxUploadBytes: number },
+  opts: { maxUploadBytes: number; changes?: ChangeFeed },
 ) {
+  const changes = opts.changes ?? new ChangeFeed();
   await app.register(multipart, {
     limits: { fileSize: opts.maxUploadBytes, files: 100, fields: 0, parts: 100 },
   });
 
-  app.post('/api/fs/upload', async (req) => {
+  app.post('/api/fs/upload', async (req, reply) => {
     const { dir, overwrite } = parseInput(UploadQuery, req.query);
+    const saved: string[] = [];
+    const skipped: string[] = [];
+    // Set again at the end; this one covers uploads that fail partway.
+    setAuditDetail(reply, { dir });
     const dirAbs = await guard.resolve(dir);
     if (!(await fs.stat(dirAbs)).isDirectory())
       throw new HttpError(400, 'Upload target is not a folder');
     if (!req.isMultipart()) throw new HttpError(400, 'Expected multipart/form-data');
 
-    const saved: string[] = [];
-    const skipped: string[] = [];
     for await (const part of req.files()) {
       const name = safeUploadName(part.filename);
       const target = path.join(dirAbs, name);
@@ -93,6 +98,8 @@ export async function registerTransferRoutes(
         throw err;
       }
       saved.push(guard.toRel(target));
+      changes.emit(guard.toRel(target), exists ? 'change' : 'add');
+      setAuditDetail(reply, { dir, saved });
     }
     return { saved, skipped };
   });

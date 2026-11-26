@@ -34,8 +34,10 @@ const EnvSchema = z.object({
   TRUST_PROXY: z.string().optional(),
   /** Unix socket of a separate workspace host (dist/host.js). Unset = run everything in-process. */
   HOST_SOCKET: z.string().optional(),
-  /** Where the server keeps its own state (the session generation). */
+  /** Where the server keeps its own state (session generation, secrets, audit log). */
   DATA_DIR: z.string().optional(),
+  /** Login attempts allowed per IP per minute. */
+  LOGIN_RATE_LIMIT: z.coerce.number().int().min(1).max(10_000).default(5),
   LOG_LEVEL: LogLevel.optional(),
 });
 
@@ -82,6 +84,8 @@ export interface Config extends WorkspaceConfig {
   hostSocket: string | null;
   /** Server state directory; null keeps state in memory (tests). */
   dataDir: string | null;
+  /** Login attempts allowed per IP per minute. */
+  loginRateLimit: number;
 }
 
 export interface HostConfig extends WorkspaceConfig {
@@ -178,6 +182,7 @@ export function loadConfig(
     webDist: path.resolve(e.WEB_DIST ?? path.join(here, '../../web/dist')),
     hostSocket: hostSocket ? path.resolve(hostSocket) : null,
     dataDir: e.DATA_DIR ? path.resolve(e.DATA_DIR) : defaultDataDir(env, e.NODE_ENV),
+    loginRateLimit: e.LOGIN_RATE_LIMIT,
   };
 }
 

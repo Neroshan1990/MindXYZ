@@ -2,7 +2,7 @@
 
 Self-hosted web IDE for a remote server: file explorer, CodeMirror editor and real terminals in the browser, usable on desktop and mobile.
 
-> **Status:** all 6 phases built. Files, editor and terminals, plus search, quick open, task running, upload/download, git status, settings, an installable mobile-friendly app (PWA), and deployment with Docker Compose or systemd.
+> **Status:** phases 1–8 built. Files, editor and terminals, plus search, quick open, task running, upload/download, git status and diffs, settings, an installable mobile-friendly app (PWA), and deployment with Docker Compose or systemd. Phase 8 added the groundwork for an AI agent: terminals separated from the server's secrets, a command runner with exit codes, a server-side key store and an audit log. The agent itself (phases 9–12) is next.
 
 ## Requirements
 
@@ -27,7 +27,9 @@ Open http://localhost:5173 and log in. From WSL2, the Windows browser reaches it
 | Command                      | What it does                                           |
 | ---------------------------- | ------------------------------------------------------ |
 | `pnpm test`                  | Vitest across all packages                             |
-| `pnpm typecheck`             | `tsc` in each package                                  |
+| `pnpm test:e2e`              | Playwright browser tests against the build (see below) |
+| `scripts/ci-local.sh`        | Every CI check, in order (`--docker` adds the image)   |
+| `pnpm typecheck`             | `tsc` in each package and in `e2e/`                    |
 | `pnpm lint` / `pnpm format`  | ESLint / Prettier                                      |
 | `pnpm build`                 | Builds `packages/web/dist` and `packages/server/dist`  |
 | `pnpm start`                 | Runs the built server, which also serves the web build |
@@ -35,6 +37,8 @@ Open http://localhost:5173 and log in. From WSL2, the Windows browser reaches it
 | `pnpm -F @mindxyz/web icons` | Regenerates the PNG app icons in `packages/web/public` |
 
 The service worker is only built into production builds (`pnpm build`); `pnpm dev` runs without one.
+
+**Browser tests** (`e2e/`) start the built app the way deployments run it, as a server plus a separate workspace host, with a throwaway workspace in `$TMPDIR/mindxyz-e2e`. They cover login, editing and saving, resolving a save conflict in the diff view, comparing with the last commit, terminals, the command runner, live updates, API keys, logging out other devices and the phone layout. Run `pnpm build` first, and once `pnpm exec playwright install chromium` (on a bare Linux machine also `sudo pnpm exec playwright install-deps chromium`). **CI** (`.github/workflows/ci.yml`) runs format, typecheck, lint, unit and browser tests, shellcheck and a Docker image build on every push and pull request.
 
 ## Configuration
 
@@ -52,7 +56,8 @@ The service worker is only built into production builds (`pnpm build`); `pnpm de
 | `RG_PATH`             | `rg`                          | ripgrep binary used for search and quick open.                                          |
 | `TRUST_PROXY`         | `loopback,uniquelocal` (prod) | Proxies allowed to set `X-Forwarded-For` for the login rate limit. `false` trusts none. |
 | `HOST_SOCKET`         | unset                         | Unix socket of a separate workspace host (`dist/host.js`). Unset: one process.          |
-| `DATA_DIR`            | `~/.local/state/mindxyz`      | Server state: the session generation behind "Log out other devices".                    |
+| `DATA_DIR`            | `~/.local/state/mindxyz`      | Server state (mode 700): session generation, stored API keys, audit log.                |
+| `LOGIN_RATE_LIMIT`    | `5`                           | Login attempts allowed per IP per minute.                                               |
 
 The workspace host (`node dist/host.js`) reads `WORKSPACE_ROOT`, `HOST_SOCKET`, `SHELL`, `TERMINAL_IDLE_HOURS`, `MAX_TERMINALS`, `MAX_UPLOAD_MB` and `RG_PATH`, and refuses to start if `SESSION_SECRET` or `AUTH_PASSWORD_HASH` is set: its terminals could read them.
 
@@ -140,7 +145,7 @@ NODE_ENV=production SESSION_SECRET="$(openssl rand -base64 48)" AUTH_PASSWORD_HA
 
 - **Auth:** one password, checked with argon2id. Login is rate-limited to 5 attempts per minute per IP. The session is a signed, HttpOnly, SameSite=Strict cookie that lasts 7 days, and a cookie claiming a later expiry is rejected. The only session state on the server is a generation number: _Settings → Log out other devices_ raises it, which invalidates every other cookie and closes their WebSockets, while this device gets a fresh cookie. Mutating requests need an `X-Requested-With` header and a same-origin `Origin`. WebSocket upgrades are checked for both the session and the Origin.
 - **Files:** every path is resolved against `WORKSPACE_ROOT` and rejected if it escapes, including through symlinks and broken symlinks. Saves are atomic (temp file, then rename), keep file permissions, and write through in-workspace symlinks. Each save sends an etag (a SHA-256 of the content it was based on), and the server answers `409` if the file on disk differs, even when another tool kept its size and modification time. Saves to the same file are handled one at a time.
-- **Live updates:** the browser tells the server which folders are on screen, and the server watches only those (not recursively, so `node_modules` costs nothing until opened). Open files without unsaved edits reload silently. Files with unsaved edits show a "changed on disk" banner with Reload and Overwrite. If the server runs out of file watchers (`fs.inotify.max_user_watches`, shared by every process of its user), the explorer says "Live updates paused" and re-reads what is on screen every 5 seconds instead. To raise the limit: `echo fs.inotify.max_user_watches=524288 | sudo tee /etc/sysctl.d/60-inotify.conf && sudo sysctl --system`.
+- **Live updates:** the browser tells the server which folders are on screen, and the server watches only those (not recursively, so `node_modules` costs nothing until opened). Changes made through the IDE itself (saves, renames, uploads, deletes, from any tab, device or tool) are announced to every open tab directly, whatever is watched. Open files without unsaved edits reload silently. Files with unsaved edits show a "changed on disk" banner with Compare, Reload and Overwrite. _Compare_ opens the diff view: the disk version in red, yours in green, with _Keep mine_ or _Use disk_ on each change; the text can also be edited before _Save result_. If the server runs out of file watchers (`fs.inotify.max_user_watches`, shared by every process of its user), the explorer says "Live updates paused" and re-reads what is on screen every 5 seconds instead. To raise the limit: `echo fs.inotify.max_user_watches=524288 | sudo tee /etc/sysctl.d/60-inotify.conf && sudo sysctl --system`.
 - **Editor:** CodeMirror 6 with syntax highlighting for common source and build files (package.json, pom.xml, build.gradle(.kts), Cargo.toml, pyproject.toml, go.mod, Makefile, Dockerfile, compose files, .env, CMakeLists.txt, …). Each language loads on demand. CRLF line endings are kept on save. Open tabs and expanded folders are restored on reload.
 - **Terminals:** each one is a real PTY (`node-pty`) running a login shell, shown with xterm.js.
   - Terminals belong to the server, not the browser tab: they keep running when you close the page, and every device you log in from sees the same ones. Reconnecting replays the last ~256 KB of output. In the deploy setups they live in the workspace host, so they also survive restarts of the server.
@@ -152,8 +157,11 @@ NODE_ENV=production SESSION_SECRET="$(openssl rand -base64 48)" AUTH_PASSWORD_HA
 - **Go to file (Ctrl+P):** fuzzy file finder ranked by file-name and word-boundary matches. `path:line[:col]` jumps to a line. In a terminal Ctrl+P stays the shell's history key.
 - **Tasks (Ctrl+Shift+B):** detected from package.json scripts (using pnpm, yarn, bun or npm based on the lockfile), Makefile targets, Gradle (`./gradlew` if present), Maven, Cargo, Go, Python (uv, poetry or pip), Docker Compose and CMake, in the root and folders up to two levels deep. Picking one runs it in a new terminal in the right folder. Typing any other text runs it as a command.
 - **Upload / download:** upload with the explorer button or menu, or drag files onto a folder. Existing files are only replaced after confirmation. Files download as-is and folders as `.tar.gz`. Images open as a preview; SVGs are served with a sandbox CSP so they cannot run scripts.
-- **Git:** the top bar shows the branch, and the explorer marks files as modified, added, untracked, deleted, renamed or conflicted, with a dot on folders that contain changes. Status refreshes on file changes and every 15 seconds, so commits made in the terminal show up.
-- **Settings (Ctrl+,):** theme (system, light or dark), editor and terminal font sizes, tab size, word wrap and hidden files. Settings are stored per browser.
+- **Git:** the top bar shows the branch, and the explorer marks files as modified, added, untracked, deleted, renamed or conflicted, with a dot on folders that contain changes. A workspace that is a folder of projects (like `~/projects`) gets the same for each top-level folder that is a repository. Status refreshes on file changes and every 15 seconds, so commits made in the terminal show up. The **±** button in the editor toolbar, or _Compare with last commit_ in a changed file's menu, shows the editor's text against the last commit, unsaved edits included.
+- **Command runner (`POST /api/exec`):** runs one command to completion for tools and, later, the agent: `{ "command": "pnpm test", "cwd": "app", "timeoutSec": 120 }` returns the exit code and the output without color codes, keeping the start and end of long output. The command runs in a terminal tab everyone sees (titled `▶ command`), as the terminal user; closing that tab stops it.
+- **Settings (Ctrl+,):** theme (system, light or dark), editor and terminal font sizes, tab size, word wrap and hidden files, stored per browser. Also on the server:
+  - **API keys** (for model providers once the agent arrives): stored in `DATA_DIR/secrets.json` (mode 600), out of the terminal user's reach in the deploy setups. The browser can add, replace and remove them but only ever sees the name and last four characters.
+  - **Recent activity:** the audit log, `DATA_DIR/audit.jsonl` (mode 600, rotated at 10 MB). Every change made through the IDE is recorded, failed ones too: saves, renames, deletes, uploads, commands run, key changes and logins, with what was changed (paths, the command) but never file contents, key values or passwords. Reads are not logged. In the deploy setups it is written by the server, so terminals cannot alter it. Keystrokes typed into terminals are not recorded.
 - **Phones and tablets:** under 768px wide the IDE shows one view at a time (Files, Editor, Terminal, Search) with a bottom bar. Long-press opens context menus. The phone's Back button closes the open dialog, menu or palette first, then returns to the previous view, then leaves the app. In a terminal, swipe to scroll; _Select_ on the key bar shows the output as plain text you can select and copy (touch browsers cannot select inside the terminal itself).
 - **Install as an app (PWA):** over HTTPS (or on `localhost`), use the browser's _Install app_ or _Add to Home Screen_. A service worker caches the app shell only: HTML, JS, CSS and icons. API responses, file contents and terminal traffic never touch the cache. Page loads try the network first (for 4 seconds) and fall back to the cached shell, which then shows "Can't reach the server" with a retry button. After a deploy, open pages offer a _Reload_ instead of reloading on their own, so unsaved edits are not lost.
 - **Caching:** files under `/assets/` have content hashes in their names and are cached for a year. `index.html`, `sw.js` and the manifest are always revalidated. Library code (React, CodeMirror, xterm) is in separate chunks that stay cached across app updates, and each editor language loads only when needed.
@@ -177,3 +185,11 @@ packages/web      Vite + React client (explorer, editor, terminals, mobile layou
 - **It is still a shell.** Separating the secrets protects the login; it does not make MindXYZ suitable for giving people a restricted account, because the terminal user can do anything that user can do.
 - **Put another lock in front if it is reachable from the internet:** a VPN such as Tailscale or WireGuard, or an identity proxy such as Cloudflare Access, adds a second factor before anyone sees the login page. Login attempts are limited to 5 per minute per IP; behind a proxy, keep `TRUST_PROXY` at its default so clients cannot fake their address.
 - **Docker socket:** do not mount `/var/run/docker.sock` into the container. It would give every terminal root on the host.
+
+### Safety model for the coming AI agent
+
+The agent (phases 9–12) will read files, edit them and run commands through the same routes as the browser. What actually limits what it can do, and what does not:
+
+- **Real boundaries:** the agent's commands run as the terminal user, in the workspace host, which cannot read the server's secrets, the stored API keys or the audit log (deploy setups only). Every change it makes goes through the file routes (etag-checked, announced to open editors) or the command runner (visible as a terminal tab, stoppable), and lands in the audit log.
+- **Not boundaries:** allow and deny rules for commands (for example "never `git push`") will be **guardrails** against mistakes, not security. Matching command text is easy to get around: `sh -c`, aliases, scripts, `git -C . push`, or a program that does the same thing. Treat any mode that runs commands without asking as running arbitrary code as the terminal user.
+- **What to rely on instead:** approval before commands, snapshots before edits so they can be undone, spending and turn limits, and the stop button. These arrive with the agent.

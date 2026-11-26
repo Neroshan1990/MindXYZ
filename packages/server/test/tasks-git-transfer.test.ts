@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { GitStatusResponse, TasksResponse } from '@mindxyz/shared';
+import type { GitFileResponse, GitStatusResponse, TasksResponse } from '@mindxyz/shared';
 import { parsePorcelain } from '../src/git/status';
 import { detectTasks, parseMakeTargets } from '../src/tasks/detect';
 import { startServer, tempDir, type TestServer } from './helpers';
@@ -101,6 +101,7 @@ describe('git status', () => {
     expect(res.json()).toEqual<GitStatusResponse>({
       repo: true,
       branch: 'main',
+      repos: [{ path: '', branch: 'main' }],
       files: { 'tracked.txt': 'M', 'dir/untracked.txt': 'U' },
     });
   });
@@ -109,7 +110,72 @@ describe('git status', () => {
     const plain = await startServer();
     try {
       const res = await plain.call({ method: 'GET', url: '/api/git/status' });
-      expect(res.json()).toMatchObject({ repo: false });
+      expect(res.json()).toMatchObject({ repo: false, repos: [] });
+    } finally {
+      await plain.close();
+    }
+  });
+
+  it('covers top-level repositories in a folder of projects', async () => {
+    const projects = await startServer();
+    try {
+      for (const name of ['app', 'lib']) {
+        const dir = path.join(projects.root, name);
+        write(projects.root, `${name}/README.md`, 'v1');
+        const git = (...args: string[]) => execFileSync('git', args, { cwd: dir, stdio: 'ignore' });
+        git('init', '-q', '-b', name === 'app' ? 'main' : 'dev');
+        git('add', '.');
+        git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-m', 'init');
+      }
+      write(projects.root, 'app/README.md', 'v2');
+      write(projects.root, 'lib/new.ts', 'x');
+      write(projects.root, 'loose.txt', 'not in a repo');
+
+      const res = await projects.call({ method: 'GET', url: '/api/git/status' });
+      const body = res.json() as GitStatusResponse;
+      expect(body).toMatchObject({ repo: true, branch: null });
+      expect(body.repos).toEqual(
+        expect.arrayContaining([
+          { path: 'app', branch: 'main' },
+          { path: 'lib', branch: 'dev' },
+        ]),
+      );
+      expect(body.files).toEqual({ 'app/README.md': 'M', 'lib/new.ts': 'U' });
+
+      // The diff view finds each file's own repository.
+      const file = await projects.call({ method: 'GET', url: '/api/git/file?path=app/README.md' });
+      expect(file.json()).toMatchObject({ repo: true, tracked: true, content: 'v1' });
+    } finally {
+      await projects.close();
+    }
+  });
+
+  it('serves a file as it is in the last commit', async () => {
+    const get = async (p: string) =>
+      (
+        await s.call({ method: 'GET', url: `/api/git/file?path=${encodeURIComponent(p)}` })
+      ).json() as GitFileResponse;
+    expect(await get('tracked.txt')).toEqual<GitFileResponse>({
+      path: 'tracked.txt',
+      repo: true,
+      tracked: true,
+      content: 'v1',
+      binary: false,
+      tooLarge: false,
+    });
+    expect(await get('dir/untracked.txt')).toMatchObject({
+      repo: true,
+      tracked: false,
+      content: null,
+    });
+
+    const plain = await startServer();
+    try {
+      write(plain.root, 'a.txt', 'x');
+      const res = await plain.call({ method: 'GET', url: '/api/git/file?path=a.txt' });
+      expect(res.json()).toMatchObject({ repo: false, tracked: false, content: null });
+      const outside = await plain.call({ method: 'GET', url: '/api/git/file?path=../etc/passwd' });
+      expect(outside.statusCode).toBe(403);
     } finally {
       await plain.close();
     }

@@ -260,6 +260,7 @@ export async function openFile(
     dirty: false,
     saving: false,
     conflict: null,
+    diff: null,
   };
   setState((s) => ({
     tabs: [...s.tabs, tab],
@@ -330,6 +331,7 @@ export async function reloadDoc(path: string) {
     } else {
       replaceContent(path, file.content, file.etag);
     }
+    patchTab(path, { diff: null });
   } catch (err) {
     notify(`Could not reload ${path}: ${errorMessage(err)}`, 'error');
   }
@@ -402,3 +404,69 @@ export function removePath(path: string) {
 }
 
 export const hasUnsavedChanges = () => getState().tabs.some((t) => t.dirty);
+
+// ---------------------------------------------------------------- diff view
+
+/** Theme, wrap and tab size of the main editor, for the diff view to match it. */
+export const editorLook = (): Extension[] => [themeExt(), wrapExt(), tabExt(), baseTheme];
+
+/** The editor's current text for a file (unsaved edits included). */
+export const docText = (path: string): string | null => docs.get(path)?.state.sliceDoc() ?? null;
+
+/** Compare the editor's text with the file in the last commit. */
+export async function openHeadDiff(path: string) {
+  const tab = findTab(path);
+  if (tab?.status !== 'ready') {
+    notify('Only text files open in the editor can be compared.', 'error');
+    return;
+  }
+  try {
+    const res = await api.gitFile(path);
+    if (!res.repo) notify('This file is not in a git repository.');
+    else if (!res.tracked) notify('This file is new: it is not in the last commit yet.');
+    else if (res.content === null)
+      notify('The committed version is binary or too large to compare.');
+    else patchTab(path, { diff: { kind: 'head', original: res.content, etag: null } });
+  } catch (err) {
+    notify(`Could not compare ${path}: ${errorMessage(err)}`, 'error');
+  }
+}
+
+/** After a save conflict: compare the editor's text with what is on disk now. */
+export async function openDiskDiff(path: string) {
+  try {
+    const file = await api.read(path);
+    if (file.content === null) {
+      notify('The file on disk is now binary or too large to compare.', 'error');
+      return;
+    }
+    patchTab(path, { diff: { kind: 'disk', original: file.content, etag: file.etag } });
+  } catch (err) {
+    notify(`Could not read ${path}: ${errorMessage(err)}`, 'error');
+  }
+}
+
+export function closeDiff(path: string) {
+  patchTab(path, { diff: null });
+}
+
+/**
+ * Finish a conflict: the merged text replaces the editor's (undo still works), based on the disk
+ * version the merge was made against, then it is saved. If that version changed again meanwhile
+ * the save reports a new conflict.
+ */
+export async function saveMerged(path: string, merged: string) {
+  const doc = docs.get(path);
+  const diff = findTab(path)?.diff;
+  if (!doc || diff?.kind !== 'disk') return;
+  const tr = doc.state.update({ changes: { from: 0, to: doc.state.doc.length, insert: merged } });
+  doc.saved = doc.state.toText(diff.original);
+  apply(path, tr);
+  patchTab(path, {
+    etag: diff.etag,
+    conflict: null,
+    diff: null,
+    dirty: !tr.newDoc.eq(doc.saved),
+  });
+  await saveDoc(path);
+}

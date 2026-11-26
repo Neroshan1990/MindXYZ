@@ -6,10 +6,14 @@ import { baseName, setState, useStore, type Tab } from '../store';
 import { confirmDialog } from '../ui/dialogs';
 import { CloseIcon } from '../ui/icons';
 import { LANGUAGE_LABELS, detectLanguage } from './languages';
+import { DiffPane } from './DiffPane';
 import {
   attachView,
+  closeDiff,
   closeDoc,
   detachView,
+  openDiskDiff,
+  openHeadDiff,
   reloadDoc,
   remeasure,
   runCommand,
@@ -50,17 +54,20 @@ export function EditorPane() {
   }, [active?.path, active?.status]);
 
   // The pane is display:none on mobile while another view is shown; re-measure on return.
+  // The same after the diff view, which hides the editor while it is open.
+  const diff = active?.status === 'ready' ? active.diff : null;
   useEffect(() => {
-    if (mobileView === 'editor') remeasure();
-  }, [mobileView]);
+    if (!diff) remeasure();
+  }, [mobileView, diff]);
 
   return (
     <div className="editor-pane">
       {tabs.length > 0 && <TabBar tabs={tabs} activePath={activePath} />}
       {active && <Toolbar tab={active} />}
-      {active?.conflict && <ConflictBanner tab={active} />}
+      {active?.conflict && !diff && <ConflictBanner tab={active} />}
       <div className="editor-body">
-        <div ref={hostRef} className="cm-host" hidden={active?.status !== 'ready'} />
+        <div ref={hostRef} className="cm-host" hidden={active?.status !== 'ready' || !!diff} />
+        {active && diff && <DiffPane key={active.path} tab={active} diff={diff} />}
         {!active && (
           <div className="editor-msg">
             <p>No file open.</p>
@@ -195,6 +202,16 @@ function Toolbar({ tab }: { tab: Tab }) {
           ↩
         </button>
         <button
+          className={tab.diff ? 'on' : ''}
+          disabled={!ready || tab.diff?.kind === 'disk'}
+          title="Compare with the last commit"
+          aria-label="Compare with the last commit"
+          aria-pressed={!!tab.diff}
+          onClick={() => (tab.diff ? closeDiff(tab.path) : void openHeadDiff(tab.path))}
+        >
+          ±
+        </button>
+        <button
           className="save"
           disabled={!ready || tab.saving || (!tab.dirty && !tab.conflict)}
           title="Save (Ctrl+S)"
@@ -230,6 +247,11 @@ function ConflictBanner({ tab }: { tab: Tab }) {
           ? 'The file changed on disk and you have unsaved changes.'
           : 'The file changed on disk.'}
       </span>
+      {tab.status === 'ready' && (
+        <button className="btn" onClick={() => void openDiskDiff(tab.path)}>
+          Compare…
+        </button>
+      )}
       <button className="btn" onClick={() => void reloadDoc(tab.path)}>
         {tab.dirty ? 'Discard mine, reload' : 'Reload'}
       </button>

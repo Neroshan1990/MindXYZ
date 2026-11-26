@@ -9,3 +9,5 @@ coverage/
 *.tsbuildinfo
 deploy/workspace/
 deploy/caddy-root.crt
+test-results/
+playwright-report/

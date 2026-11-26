@@ -1,5 +1,5 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { readJsonFile, writeJsonFile } from '../stateFile';
 
 /**
  * The session generation: every cookie carries the generation it was issued in, and only
@@ -19,14 +19,12 @@ export class SessionStore {
     this.file = dataDir ? path.join(dataDir, 'session.json') : null;
     if (!this.file) return;
     try {
-      const data = JSON.parse(readFileSync(this.file, 'utf8')) as { generation?: unknown };
-      if (typeof data.generation === 'number' && Number.isInteger(data.generation)) {
+      const data = readJsonFile(this.file) as { generation?: unknown } | undefined;
+      if (typeof data?.generation === 'number' && Number.isInteger(data.generation)) {
         this.generation = data.generation;
       }
     } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
-        this.warn(`Could not read ${this.file}: ${(err as Error).message}`);
-      }
+      this.warn(`Could not read ${this.file}: ${(err as Error).message}`);
     }
   }
 
@@ -39,12 +37,7 @@ export class SessionStore {
     this.generation += 1;
     if (this.file) {
       try {
-        mkdirSync(path.dirname(this.file), { recursive: true, mode: 0o700 });
-        const tmp = `${this.file}.${process.pid}.tmp`;
-        writeFileSync(tmp, JSON.stringify({ generation: this.generation }) + '\n', {
-          mode: 0o600,
-        });
-        renameSync(tmp, this.file);
+        writeJsonFile(this.file, { generation: this.generation });
       } catch (err) {
         // Still revoked for as long as this process runs; say why it will not survive a restart.
         this.warn(`Could not save ${this.file}: ${(err as Error).message}`);

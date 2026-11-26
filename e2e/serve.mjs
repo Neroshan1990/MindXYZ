@@ -1,0 +1,111 @@
+// Starts MindXYZ for the browser tests the way deployments run it: the workspace host and the
+// server as two processes talking over a unix socket. Needs a build (pnpm build).
+// Playwright runs this (playwright.config.ts) and stops it after the tests.
+import { execFileSync, spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import fs from 'node:fs';
+import net from 'node:net';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { CONFLICT_FILE, E2E_DIR, PASSWORD, PORT, WORKSPACE } from './paths.mjs';
+
+const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const dist = path.join(repo, 'packages/server/dist');
+for (const f of ['index.js', 'host.js', 'hash-password.js']) {
+  if (!fs.existsSync(path.join(dist, f))) {
+    console.error(`Missing ${path.join(dist, f)}: run "pnpm build" first.`);
+    process.exit(1);
+  }
+}
+
+// A fresh workspace every run.
+fs.rmSync(E2E_DIR, { recursive: true, force: true });
+const runDir = path.join(E2E_DIR, 'run');
+const dataDir = path.join(E2E_DIR, 'data');
+for (const d of [WORKSPACE, runDir, dataDir]) fs.mkdirSync(d, { recursive: true, mode: 0o700 });
+const write = (rel, text) => {
+  fs.mkdirSync(path.dirname(path.join(WORKSPACE, rel)), { recursive: true });
+  fs.writeFileSync(path.join(WORKSPACE, rel), text);
+};
+write('hello.txt', 'hello\n');
+write('conflict.txt', CONFLICT_FILE);
+// A folder of projects, like ~/projects: the repository is one level down.
+write('project/notes.md', '# Notes\n\nline one\nline two\n');
+const git = (...args) =>
+  execFileSync('git', args, { cwd: path.join(WORKSPACE, 'project'), stdio: 'ignore' });
+git('init', '-q', '-b', 'main');
+git('add', '.');
+git('-c', 'user.email=e2e@example.invalid', '-c', 'user.name=e2e', 'commit', '-q', '-m', 'init');
+
+const hash = execFileSync(process.execPath, [path.join(dist, 'hash-password.js'), '--raw'], {
+  input: PASSWORD,
+})
+  .toString()
+  .trim();
+
+// Children get a plain environment: nothing from this process leaks into the host's terminals.
+const base = {
+  PATH: process.env.PATH,
+  HOME: process.env.HOME,
+  LANG: process.env.LANG ?? 'C.UTF-8',
+  NODE_ENV: 'production',
+  LOG_LEVEL: 'warn',
+};
+const socket = path.join(runDir, 'host.sock');
+const children = [];
+const start = (file, env) => {
+  const child = spawn(process.execPath, [path.join(dist, file)], {
+    env: { ...base, ...env },
+    stdio: 'inherit',
+  });
+  child.on('exit', (code, signal) => {
+    if (!stopping) {
+      console.error(`${file} exited (${signal ?? code}); stopping.`);
+      stop(1);
+    }
+  });
+  children.push(child);
+};
+
+let stopping = false;
+function stop(code = 0) {
+  stopping = true;
+  for (const c of children) c.kill('SIGTERM');
+  setTimeout(() => process.exit(code), 500).unref();
+}
+process.on('SIGTERM', () => stop());
+process.on('SIGINT', () => stop());
+
+start('host.js', { HOST_SOCKET: socket, WORKSPACE_ROOT: WORKSPACE, SHELL: '/bin/bash' });
+
+// Start the server once the host listens.
+const deadline = Date.now() + 15_000;
+while (
+  !(await new Promise((resolve) => {
+    const s = net.connect(socket, () => {
+      s.end();
+      resolve(true);
+    });
+    s.on('error', () => resolve(false));
+  }))
+) {
+  if (Date.now() > deadline) {
+    console.error('The workspace host did not start.');
+    stop(1);
+  }
+  await new Promise((r) => setTimeout(r, 100));
+}
+
+start('index.js', {
+  HOST: '127.0.0.1',
+  PORT: String(PORT),
+  HOST_SOCKET: socket,
+  DATA_DIR: dataDir,
+  WEB_DIST: path.join(repo, 'packages/web/dist'),
+  SESSION_SECRET: randomBytes(48).toString('base64'),
+  AUTH_PASSWORD_HASH: hash,
+  // Plain http on localhost: a Secure cookie would not be sent back.
+  COOKIE_SECURE: 'false',
+  // Every test logs in.
+  LOGIN_RATE_LIMIT: '1000',
+});

@@ -4,10 +4,12 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import helmet from '@fastify/helmet';
 import fastifyStatic from '@fastify/static';
 import type { HealthResponse, HostInfo } from '@mindxyz/shared';
+import { AuditLog, registerAudit } from './audit';
 import { registerAuth } from './auth';
 import type { Config } from './config';
 import { errorHandler } from './http';
 import { hostGet, registerHostProxy } from './proxy';
+import { SecretStore, registerSecretRoutes } from './secrets';
 import { registerWebsocket, registerWorkspace } from './workspace';
 import pkg from '../package.json' with { type: 'json' };
 
@@ -23,7 +25,7 @@ export function staticCacheControl(webDist: string, filePath: string): string {
 }
 
 export interface AppOptions {
-  /** Login attempts allowed per IP per minute (tests raise it). */
+  /** Login attempts allowed per IP per minute; overrides config.loginRateLimit (tests). */
   loginRateLimit?: number;
 }
 
@@ -70,10 +72,17 @@ export async function buildApp(config: Config, opts: AppOptions = {}): Promise<F
   const auth = await registerAuth(app, {
     config,
     version: pkg.version,
-    loginRateLimit: opts.loginRateLimit,
+    loginRateLimit: opts.loginRateLimit ?? config.loginRateLimit,
     workspaceInfo: socketPath
       ? () => hostGet<HostInfo>(socketPath, '/host/info')
       : async () => localInfo(config.workspaceRoot),
+  });
+
+  const warn = (msg: string) => app.log.warn(msg);
+  // Before the workspace routes and the proxy, so changes made through them are logged.
+  registerAudit(app, new AuditLog(config.dataDir, warn));
+  registerSecretRoutes(app, new SecretStore(config.dataDir, warn), {
+    isolated: socketPath !== null,
   });
 
   // Health checks (Docker, install.sh, monitors) poll this often; keep them out of the info log.

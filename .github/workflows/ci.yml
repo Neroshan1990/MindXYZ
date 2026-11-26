@@ -1,0 +1,68 @@
+# Same steps as scripts/ci-local.sh.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Format, types, lint, tests, browser tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      # Installs the pnpm version named in package.json's packageManager.
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - name: Tools the server calls
+        run: sudo apt-get update && sudo apt-get install -y ripgrep
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm format:check
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm test
+      - run: pnpm build
+      - name: Browser for the Playwright tests
+        run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm test:e2e
+      - name: Traces of failed browser tests
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-traces
+          path: test-results/
+          retention-days: 7
+
+  deploy:
+    name: Shell scripts and Docker image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: shellcheck
+        run: shellcheck -S warning deploy/install.sh scripts/*.sh
+      - name: Build the image
+        run: docker build -f deploy/Dockerfile -t mindxyz:ci .
+      - name: Image smoke test
+        run: |
+          set -euo pipefail
+          test "$(docker run --rm mindxyz:ci id -un)" = node
+          docker run --rm mindxyz:ci sh -c 'command -v rg git node pnpm >/dev/null'
+          # The workspace host must refuse to start with the server's secrets.
+          if docker run --rm -e HOST_SOCKET=/tmp/h.sock -e SESSION_SECRET=x \
+              mindxyz:ci node /app/dist/host.js; then
+            echo "host.js started with SESSION_SECRET set" >&2
+            exit 1
+          fi

@@ -1,6 +1,7 @@
 import type { FsEntry } from '@mindxyz/shared';
 import { api } from '../api/endpoints';
-import { openFile, removePath, renamePath } from '../editor/session';
+import { openFile, openHeadDiff, removePath, renamePath } from '../editor/session';
+import { useGit } from '../git';
 import {
   baseName,
   errorMessage,
@@ -139,11 +140,24 @@ export function download(path: string) {
   a.remove();
 }
 
+/** Open a changed file and show what changed since the last commit. */
+export async function compareWithHead(path: string) {
+  await openFile(path);
+  await openHeadDiff(path);
+}
+
+/** Git states whose file has a committed version to compare with. */
+const COMPARABLE = new Set(['M', 'R', 'C']);
+
 export function entryMenuItems(entry: FsEntry): MenuItem[] {
   const isDir = entry.type === 'dir';
   const dirForNew = isDir ? entry.path : parentOf(entry.path);
+  const changed = !isDir && COMPARABLE.has(useGit.getState().files[entry.path] ?? '');
   return [
     ...(!isDir ? [{ label: 'Open', action: () => void openFile(entry.path) }] : []),
+    ...(changed
+      ? [{ label: 'Compare with last commit', action: () => void compareWithHead(entry.path) }]
+      : []),
     { label: 'New file…', action: () => void newEntry(dirForNew, 'file') },
     { label: 'New folder…', action: () => void newEntry(dirForNew, 'dir') },
     ...(isDir ? [{ label: 'Upload files…', action: () => pickAndUpload(entry.path) }] : []),

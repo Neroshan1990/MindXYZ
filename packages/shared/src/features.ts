@@ -76,9 +76,66 @@ export interface TasksResponse {
 /** M modified, A added, D deleted, R renamed, U untracked, C conflict. */
 export type GitStatusCode = 'M' | 'A' | 'D' | 'R' | 'U' | 'C';
 
-export interface GitStatusResponse {
-  repo: boolean;
+export interface GitRepoInfo {
+  /** Workspace-relative folder of the repository ('' when the workspace root is in it). */
+  path: string;
   branch: string | null;
+}
+
+export interface GitStatusResponse {
+  /** True when the workspace is inside a repository or has repositories as top-level folders. */
+  repo: boolean;
+  /** Branch of the workspace's own repository; null for a folder of several repositories. */
+  branch: string | null;
+  /** Every repository covered, including top-level folders that are repositories themselves. */
+  repos: GitRepoInfo[];
   /** Workspace-relative path -> status, for files inside the workspace. */
   files: Record<string, GitStatusCode>;
+}
+
+/** GET /api/git/file: a file as it is in the last commit, for the diff view. */
+export interface GitFileResponse {
+  path: string;
+  /** False when the file is not inside a git repository. */
+  repo: boolean;
+  /** False when the file is not in the last commit (new or untracked). */
+  tracked: boolean;
+  /** Text in the last commit; null when not tracked, binary or too large. */
+  content: string | null;
+  binary: boolean;
+  tooLarge: boolean;
+}
+
+// ---------------------------------------------------------------- exec
+
+/**
+ * POST /api/exec: run one command to completion and get its exit code and output. Meant for
+ * tools and agents. The command runs in a terminal everyone can see and stop, as the terminal user.
+ */
+export const ExecRequest = z.object({
+  command: z
+    .string()
+    .min(1)
+    .max(16 * 1024),
+  /** Folder relative to the workspace root; defaults to the root. */
+  cwd: z.string().max(4096).optional(),
+  /** The command is stopped after this long. */
+  timeoutSec: z.number().int().min(1).max(3600).default(120),
+  /** Output kept for the result; beyond it the middle is cut out. */
+  maxOutputKb: z.number().int().min(1).max(4096).default(256),
+});
+export type ExecRequest = z.input<typeof ExecRequest>;
+
+export interface ExecResult {
+  /** The terminal the command ran in (still listed, with its full output, until closed). */
+  terminalId: string;
+  /** null when the command was stopped (timeout or killed from a terminal tab). */
+  exitCode: number | null;
+  timedOut: boolean;
+  /** Stopped by someone closing its terminal. */
+  killed: boolean;
+  /** stdout and stderr together, as a terminal shows them, without color codes. */
+  output: string;
+  truncated: boolean;
+  durationMs: number;
 }

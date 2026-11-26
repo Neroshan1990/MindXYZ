@@ -2,6 +2,7 @@ import http, { type IncomingHttpHeaders, type OutgoingHttpHeaders } from 'node:h
 import net from 'node:net';
 import type { Duplex } from 'node:stream';
 import type { FastifyInstance } from 'fastify';
+import { AUDIT_HEADER, decodeAuditDetail, noteAuditDetail } from './audit';
 import type { Auth } from './auth';
 import { isSameOrigin } from './http';
 
@@ -39,6 +40,7 @@ function responseHeaders(headers: IncomingHttpHeaders): OutgoingHttpHeaders {
   for (const [name, value] of Object.entries(headers)) {
     // The host never sets cookies; drop any so it cannot plant one on the real origin.
     if (value === undefined || HOP_BY_HOP.has(name) || name === 'set-cookie') continue;
+    if (name === AUDIT_HEADER) continue; // for the audit log, not the browser
     out[name] = value;
   }
   return out;
@@ -108,6 +110,7 @@ export async function registerHostProxy(app: FastifyInstance, opts: HostProxyOpt
         headers: forwardHeaders(req.headers),
       });
       upstream.on('response', (up) => {
+        noteAuditDetail(req, decodeAuditDetail(up.headers[AUDIT_HEADER]));
         res.writeHead(up.statusCode ?? 502, {
           ...(reply.getHeaders() as OutgoingHttpHeaders),
           ...responseHeaders(up.headers),

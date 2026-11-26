@@ -9,3 +9,7 @@ deploy/.env
 deploy/workspace
 docs
 *.log
+e2e
+test-results
+playwright-report
+.github

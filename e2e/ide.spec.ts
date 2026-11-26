@@ -1,0 +1,199 @@
+import { expect, test } from '@playwright/test';
+import {
+  CONFLICT_FILE,
+  PASSWORD,
+  login,
+  openFromExplorer,
+  readWorkspace,
+  terminalText,
+  treeItem,
+  writeWorkspace,
+} from './helpers';
+
+test('login refuses a wrong password and opens the workspace with the right one', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.getByLabel('Password').fill('not the password');
+  await page.getByRole('button', { name: 'Log in' }).click();
+  await expect(page.getByRole('alert')).toContainText('Wrong password');
+  await page.getByLabel('Password').fill(PASSWORD);
+  await page.getByRole('button', { name: 'Log in' }).click();
+  await expect(treeItem(page, 'hello.txt')).toBeVisible();
+  await expect(page.getByText('Connected')).toBeVisible();
+});
+
+test('edits a file and saves it with Ctrl+S', async ({ page }) => {
+  await login(page);
+  await openFromExplorer(page, 'hello.txt');
+  await page.locator('.cm-host .cm-content').click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type('second line');
+  await expect(page.locator('.toolbar-status')).toContainText('Unsaved');
+  await page.keyboard.press('Control+s');
+  await expect(page.locator('.toolbar-status')).not.toContainText('Unsaved');
+  expect(readWorkspace('hello.txt')).toBe('hello\nsecond line');
+});
+
+test('a save conflict is resolved change by change in the diff view', async ({ page }) => {
+  await login(page);
+  await openFromExplorer(page, 'conflict.txt');
+  await page.locator('.cm-host .cm-content').click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type('mine\n');
+
+  // Someone else changes the file on disk while it has unsaved edits here.
+  writeWorkspace('conflict.txt', CONFLICT_FILE.replace('b\n', 'B from disk\n'));
+  await expect(page.getByRole('alert')).toContainText('changed on disk');
+  await page.getByRole('button', { name: 'Compare…' }).click();
+
+  const diff = page.locator('.diff-pane');
+  await expect(diff.locator('.diff-bar')).toContainText('Changed on disk');
+  await expect(diff.locator('.diff-bar')).toContainText('2 changes');
+  // Line 2: take the disk version. The added last line: keep mine.
+  await diff.getByRole('button', { name: 'Use disk' }).first().click();
+  await expect(diff.locator('.diff-bar')).toContainText('1 change');
+  await diff.getByRole('button', { name: 'Keep mine' }).first().click();
+  await expect(diff.locator('.diff-bar')).toContainText('No differences left');
+  await diff.getByRole('button', { name: 'Save result' }).click();
+
+  await expect(diff).toBeHidden();
+  await expect
+    .poll(() => readWorkspace('conflict.txt'))
+    .toBe(CONFLICT_FILE.replace('b\n', 'B from disk\n') + 'mine\n');
+  await expect(page.getByRole('alert')).toBeHidden();
+  await expect(page.locator('.toolbar-status')).not.toContainText('Unsaved');
+});
+
+test('compares a changed file with the last commit, in a repository one folder down', async ({
+  page,
+}) => {
+  writeWorkspace('project/notes.md', '# Notes\n\nline one\nline TWO\n');
+  await login(page);
+  await treeItem(page, 'project').click();
+  const notes = treeItem(page, 'notes.md');
+  await expect(notes.locator('.git-badge')).toHaveText('M', { timeout: 20_000 });
+  await notes.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Compare with last commit' }).click();
+
+  const bar = page.locator('.diff-bar');
+  await expect(bar).toContainText('Changes since the last commit');
+  await expect(bar).toContainText('1 change');
+  await expect(page.locator('.diff-host .cm-deletedChunk')).toContainText('line two');
+  // Read-only: typing changes nothing.
+  await page.locator('.diff-host .cm-content').click();
+  await page.keyboard.type('xyz');
+  await expect(page.locator('.diff-host .cm-content')).not.toContainText('xyz');
+  await page.getByRole('button', { name: 'Close diff' }).click();
+  await expect(bar).toBeHidden();
+  await expect(page.locator('.cm-host .cm-content')).toContainText('line TWO');
+});
+
+test('a terminal runs commands as a user without the server secrets', async ({ page }) => {
+  await login(page);
+  await page
+    .getByRole('tablist', { name: 'Terminals' })
+    .getByRole('button', { name: 'New terminal' })
+    .click();
+  await expect(page.locator('.term-host .xterm')).toBeVisible();
+  await page.locator('.term-host').click();
+  await page.keyboard.type(
+    'echo "answer=$((6*7)) secrets=$(env | grep -c -e SESSION_SECRET -e AUTH_PASSWORD_HASH)"\n',
+  );
+  await expect(terminalText(page)).toContainText('answer=42 secrets=0');
+});
+
+test('a command run through the API shows up as a terminal', async ({ page, baseURL }) => {
+  await login(page);
+  const res = await page.request.post('/api/exec', {
+    headers: { 'x-requested-with': 'mindxyz', origin: baseURL! },
+    data: { command: 'echo from-the-api; exit 4' },
+  });
+  expect(res.status()).toBe(200);
+  expect(await res.json()).toMatchObject({ exitCode: 4, output: 'from-the-api\n' });
+  const tab = page.getByRole('tab', { name: /▶ echo from-the-api/ });
+  await expect(tab).toBeVisible();
+  await tab.click();
+  await expect(terminalText(page)).toContainText('from-the-api');
+});
+
+test('a write from elsewhere reaches an open editor', async ({ page, baseURL }) => {
+  await login(page);
+  await openFromExplorer(page, 'hello.txt');
+  const current = (await (await page.request.get('/api/fs/read?path=hello.txt')).json()) as {
+    etag: string;
+  };
+  // Another device or a tool saves through the API.
+  await page.request.put('/api/fs/write', {
+    headers: { 'x-requested-with': 'mindxyz', origin: baseURL! },
+    data: { path: 'hello.txt', content: 'written by a tool\n', etag: current.etag },
+  });
+  await expect(page.locator('.cm-host .cm-content')).toHaveText('written by a tool');
+});
+
+test('shows when live updates are paused', async ({ page }) => {
+  // Pretend the server ran out of file watches: inject the message it would send.
+  await page.routeWebSocket('**/ws', (ws) => {
+    ws.connectToServer();
+    setTimeout(
+      () =>
+        ws.send(JSON.stringify({ type: 'fs:watch-error', code: 'ENOSPC', message: 'watch limit' })),
+      500,
+    );
+  });
+  await login(page);
+  await expect(page.locator('.live-paused')).toContainText('Live updates paused');
+});
+
+test('API keys are stored on the server and never shown again', async ({ page }) => {
+  const value = 'sk-e2e-0123456789-abcdef-WXYZ';
+  await login(page);
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByLabel('Key name').fill('e2e_test_key');
+  await page.getByLabel('Key value').fill(value);
+  await page.getByRole('button', { name: 'Save key' }).click();
+
+  const row = page.locator('.secret-list li', { hasText: 'E2E_TEST_KEY' });
+  await expect(row).toContainText('…WXYZ');
+  await expect(page.getByLabel('Key value')).toHaveValue('');
+  expect(await page.content()).not.toContain(value);
+
+  await page.getByText('Recent activity').click();
+  await expect(page.locator('.audit-list')).toContainText('secrets/E2E_TEST_KEY');
+
+  await row.getByRole('button', { name: 'Remove' }).click();
+  await expect(row).toBeHidden();
+});
+
+test('"Log out other devices" signs out another browser', async ({ page, browser }) => {
+  const other = await browser.newPage();
+  try {
+    await login(other);
+    await login(page);
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: 'Log out other devices' }).click();
+    await page.getByRole('button', { name: 'Sign them out' }).click();
+    await expect(page.getByText('Every other device is signed out.')).toBeVisible();
+
+    await other.reload();
+    await expect(other.getByLabel('Password')).toBeVisible();
+    // This device keeps working.
+    await page.reload();
+    await expect(treeItem(page, 'hello.txt')).toBeVisible();
+  } finally {
+    await other.close();
+  }
+});
+
+test('phone layout: one view at a time with a bottom bar @phone', async ({ page }) => {
+  await login(page);
+  const nav = page.locator('.bottomnav');
+  await expect(nav).toBeVisible();
+  await treeItem(page, 'hello.txt').tap();
+  await expect(page.locator('.editor-pane .crumbs')).toHaveText(/hello\.txt$/);
+  await expect(page.locator('.sidebar')).toBeHidden();
+  await nav.getByRole('button', { name: /Terminal/ }).tap();
+  await expect(page.locator('.terminal-panel')).toBeVisible();
+  await nav.getByRole('button', { name: /Files/ }).tap();
+  await expect(treeItem(page, 'hello.txt')).toBeVisible();
+});

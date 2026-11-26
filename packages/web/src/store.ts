@@ -14,6 +14,20 @@ export interface Tab {
   saving: boolean;
   /** Set when the file changed or vanished on disk while open. */
   conflict: null | 'changed' | 'deleted';
+  /** Shown instead of the editor while set (see editor/DiffPane). */
+  diff?: TabDiff | null;
+}
+
+/**
+ * - head: the editor's text against the last commit (read-only).
+ * - disk: a save conflict; the editor's text against what is on disk now, change by change.
+ */
+export interface TabDiff {
+  kind: 'head' | 'disk';
+  /** The other side: the committed or on-disk text. */
+  original: string;
+  /** For 'disk': the etag of `original`, which a save of the merged text is based on. */
+  etag: string | null;
 }
 
 export interface Toast {

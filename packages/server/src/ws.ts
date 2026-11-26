@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import type { WebSocket } from 'ws';
 import { parseClientMessage, type ClientMessage, type ServerMessage } from '@mindxyz/shared';
+import type { ChangeFeed } from './changes';
 import type { PathGuard } from './fs/pathGuard';
 import { DirWatcher } from './fs/watcher';
 import { PtyManager, type PtyManagerOptions, type Subscriber } from './terminal/ptyManager';
@@ -29,6 +30,8 @@ export interface WsOptions {
   terminal: Omit<PtyManagerOptions, 'onChange'>;
   /** How often idle terminals are cleaned up. */
   sweepIntervalMs?: number;
+  /** Changes made through the IDE's routes; sent to every client (see ChangeFeed). */
+  changes?: ChangeFeed;
 }
 
 /**
@@ -52,6 +55,12 @@ export function registerWs(app: FastifyInstance, guard: PathGuard, opts: WsOptio
       for (const socket of clients.keys()) send(socket, { type: 'fs:watch-error', ...failure });
     },
   );
+  // Not filtered by watched folders: an open editor must hear about these even when its folder
+  // is not watched or watching has failed. The watcher may report the same change again; clients
+  // compare etags, so a repeat costs one read.
+  const offChanges = opts.changes?.on((rel, kind) => {
+    for (const socket of clients.keys()) send(socket, { type: 'fs:changed', path: rel, kind });
+  });
 
   // Terminals belong to the (single) user, not to a browser tab: every client sees all of
   // them, and they keep running when the browser disconnects.
@@ -64,6 +73,7 @@ export function registerWs(app: FastifyInstance, guard: PathGuard, opts: WsOptio
   sweep.unref();
 
   app.addHook('onClose', async () => {
+    offChanges?.();
     clearInterval(sweep);
     terminals.dispose();
     await watcher.close();
@@ -183,5 +193,5 @@ export function registerWs(app: FastifyInstance, guard: PathGuard, opts: WsOptio
     });
   });
 
-  return { watcher, terminals };
+  return { watcher, terminals, announceTerminals: broadcastSessions };
 }

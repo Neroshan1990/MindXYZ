@@ -1,11 +1,14 @@
 import type {
+  AuditResponse,
   CreateRequest,
   FileContent,
   FileSearchResponse,
   FsEntry,
+  GitFileResponse,
   GitStatusResponse,
   MeResponse,
   RenameRequest,
+  SecretsResponse,
   TasksResponse,
   TextSearchResponse,
   WriteRequest,
@@ -67,4 +70,13 @@ export const api = {
 
   tasks: () => apiGet<TasksResponse>('/api/tasks'),
   gitStatus: () => apiGet<GitStatusResponse>('/api/git/status'),
+  /** A file as it is in the last commit (for the diff view). */
+  gitFile: (path: string) => apiGet<GitFileResponse>(`/api/git/file${q(path)}`),
+
+  secrets: () => apiGet<SecretsResponse>('/api/secrets'),
+  setSecret: (name: string, value: string) =>
+    apiSend<{ ok: true }>('PUT', `/api/secrets/${encodeURIComponent(name)}`, { value }),
+  deleteSecret: (name: string) =>
+    apiSend<{ ok: true }>('DELETE', `/api/secrets/${encodeURIComponent(name)}`),
+  audit: (limit = 50) => apiGet<AuditResponse>(`/api/audit?limit=${limit}`),
 };

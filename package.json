@@ -14,7 +14,8 @@
     "start": "pnpm --filter @mindxyz/server start",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "pnpm -r typecheck",
+    "test:e2e": "playwright test",
+    "typecheck": "pnpm -r typecheck && tsc -p e2e",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
@@ -22,6 +23,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@playwright/test": "1.65.1",
     "@types/node": "^26.6.6",
     "eslint": "^10.14.0",
     "eslint-plugin-react-hooks": "^7.1.1",

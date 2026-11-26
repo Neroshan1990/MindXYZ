@@ -106,12 +106,24 @@ export class PtyManager {
     cwdAbs: string;
     cwdRel: string;
     command?: string;
+    /**
+     * Run `command` as the whole program (shell -c) instead of typing it into an interactive
+     * shell: the terminal ends when the command does, with its exit code.
+     */
+    exec?: boolean;
+    /** Every piece of output, as it arrives. */
+    onData?: (data: string) => void;
+    /** When the process ends; `code` is null when it was ended by a signal. */
+    onExit?: (code: number | null) => void;
   }): string {
     if (this.sessions.size >= this.opts.maxSessions) {
       throw new Error(`Too many terminals (max ${this.opts.maxSessions}). Close some first.`);
     }
+    if (o.exec && !o.command) throw new Error('exec needs a command');
     const shellName = path.basename(this.opts.shell);
-    const proc = pty.spawn(this.opts.shell, LOGIN_SHELLS.has(shellName) ? ['-l'] : [], {
+    const login = LOGIN_SHELLS.has(shellName) ? ['-l'] : [];
+    const args = o.exec ? [...login, '-c', o.command!] : login;
+    const proc = pty.spawn(this.opts.shell, args, {
       name: 'xterm-256color',
       cols: o.cols,
       rows: o.rows,
@@ -122,7 +134,7 @@ export class PtyManager {
     const id = randomBytes(6).toString('hex');
     const session: Session = {
       id,
-      title: o.command ? o.command.slice(0, 40) : shellName,
+      title: o.command ? `${o.exec ? '▶ ' : ''}${o.command}`.slice(0, 40) : shellName,
       cwd: o.cwdRel,
       createdAt: Date.now(),
       proc,
@@ -138,19 +150,44 @@ export class PtyManager {
     };
     this.sessions.set(id, session);
 
-    proc.onData((data) => this.onOutput(session, data));
-    proc.onExit(({ exitCode }) => {
+    proc.onData((data) => {
+      o.onData?.(data);
+      this.onOutput(session, data);
+    });
+    proc.onExit(({ exitCode, signal }) => {
       this.flush(session);
       session.proc = null;
       session.exited = true;
       session.exitCode = exitCode;
+      o.onExit?.(signal ? null : exitCode);
       if (!this.sessions.has(id)) return; // killed by the user: already removed
       for (const sub of session.subscribers) sub.send({ type: 'term:exit', id, code: exitCode });
       this.opts.onChange?.();
     });
 
-    if (o.command) proc.write(o.command + '\r');
+    if (o.command && !o.exec) proc.write(o.command + '\r');
     return id;
+  }
+
+  /**
+   * Stop a terminal's process but keep it listed with its output (a command that ran out of
+   * time). Hang up first, like closing a terminal window; force it if it is still running.
+   */
+  terminate(id: string, graceMs = 3000) {
+    const proc = this.sessions.get(id)?.proc;
+    if (!proc) return;
+    try {
+      proc.kill('SIGHUP');
+    } catch {
+      return; // already gone
+    }
+    setTimeout(() => {
+      try {
+        if (this.sessions.get(id)?.proc === proc) proc.kill('SIGKILL');
+      } catch {
+        /* exited meanwhile */
+      }
+    }, graceMs).unref();
   }
 
   /** Subscribe and replay the scrollback (the client resets its screen first). */

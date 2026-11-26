@@ -4,7 +4,15 @@ import reactHooks from 'eslint-plugin-react-hooks';
 import globals from 'globals';
 
 export default tseslint.config(
-  { ignores: ['**/dist/**', '**/node_modules/**', '**/coverage/**'] },
+  {
+    ignores: [
+      '**/dist/**',
+      '**/node_modules/**',
+      '**/coverage/**',
+      'test-results/**',
+      'playwright-report/**',
+    ],
+  },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
@@ -14,6 +22,7 @@ export default tseslint.config(
       'packages/*/*.config.ts',
       'packages/web/pwa/*.ts',
       'packages/web/scripts/*.mjs',
+      'e2e/**/*.{ts,mjs}',
     ],
     languageOptions: { globals: globals.node },
   },

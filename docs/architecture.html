@@ -255,10 +255,10 @@ ol.phases > li { background: var(--surface); border: 1px solid var(--line); bord
   <h1>MindXYZ architecture</h1>
   <p class="lede">MindXYZ is a code editor that lives on a server and opens in a web browser. You get a file explorer, an editor with syntax highlighting and real terminals, on a desktop or a phone. It is built for one owner. This page is written for someone new to the project: it explains every part, why each choice was made, and how the project got here in eight phases.</p>
   <div class="facts">
-    <div class="fact"><b>8 of 8</b><span>phases done, up to the R1–R8 security fixes</span></div>
+    <div class="fact"><b>8 of 12</b><span>phases done; the AI agent (9–12) is next</span></div>
     <div class="fact"><b>3</b><span>packages: shared, server, web</span></div>
-    <div class="fact"><b>165</b><span>unit &amp; integration tests, 20 files</span></div>
-    <div class="fact"><b>57</b><span>browser checks (headless Edge)</span></div>
+    <div class="fact"><b>198</b><span>unit &amp; integration tests, 22 files</span></div>
+    <div class="fact"><b>11</b><span>Playwright browser tests in CI, after 57 earlier Edge checks</span></div>
     <div class="fact"><b>3</b><span>ways to run it: dev, Docker + Caddy, systemd</span></div>
     <div class="fact"><b>160 KB</b><span>app chunk; libraries cached apart</span></div>
   </div>
@@ -524,11 +524,12 @@ ol.phases > li { background: var(--surface); border: 1px solid var(--line); bord
         <tr><td>Git and archives</td><td><code>git</code> CLI · <code>tar</code></td><td>The standard tools, run as child processes.</td><td>Git status comes from <code>git status --porcelain</code>, which every git version supports. Folders download as <code>.tar.gz</code> made by <code>tar</code> (the plan said zip). Git is status only; the planned diff and commit panel was left for later.</td></tr>
         <tr><td>Web build</td><td>Vite <span class="mono">8.3</span> (Rolldown)</td><td>Dev server with instant reload, and the production bundler.</td><td>In dev it proxies <code>/api</code> and <code>/ws</code> to the server on :3000. In production it splits React, CodeMirror and xterm into chunks that stay cached across updates (the app chunk went from 744 KB to 160 KB in Phase 5). A small plugin of its own, <code>pwa/plugin.ts</code>, writes <code>sw.js</code> with a precache list and a version hashed from every cached file, in place of the <code>vite-plugin-pwa</code> the plan named.</td></tr>
         <tr><td>UI</td><td>React <span class="mono">19.3</span> · zustand <span class="mono">5.0</span></td><td>React builds the interface from components; zustand holds shared state.</td><td>zustand stores can be called from code outside React, such as the socket handler in <code>sync.ts</code>, without extra wiring.</td></tr>
-        <tr><td>Editor</td><td>CodeMirror 6 + lang-* and legacy modes</td><td>A browser code editor built from small modules.</td><td>Chosen up front over Monaco (VS Code's editor) because it is light and works well on touch screens. Each language loads only when a file needs it; legacy modes cover TOML, Dockerfile, Groovy and CMake.</td></tr>
+        <tr><td>Editor</td><td>CodeMirror 6 + lang-* and legacy modes</td><td>A browser code editor built from small modules.</td><td>Chosen up front over Monaco (VS Code's editor) because it is light and works well on touch screens. Each language loads only when a file needs it; legacy modes cover TOML, Dockerfile, Groovy and CMake. Since Phase 8, <code>@codemirror/merge</code> <span class="mono">6.13</span> draws the diff view (unified, so it fits a phone).</td></tr>
         <tr><td>Terminal UI</td><td>@xterm/xterm <span class="mono">6.0</span> + fit, web-links</td><td>The standard terminal emulator for the browser.</td><td>Renders what the PTY sends. It has no touch scrolling, so MindXYZ adds swipe scrolling and a selectable text sheet for phones.</td></tr>
         <tr><td>Server bundle</td><td>tsup <span class="mono">9.0</span> (dev: tsx <span class="mono">4.23</span> watch)</td><td>tsup bundles TypeScript for Node; tsx runs it directly in dev.</td><td>Bundles the shared package in, so production needs no build tools. Since Phase 6 it also builds <code>dist/hash-password.js</code>, because production has no tsx; since Phase 8, <code>dist/host.js</code>, the workspace host. node-pty stays external because it is native.</td></tr>
         <tr><td>Quality</td><td>ESLint <span class="mono">10.14</span> · Prettier <span class="mono">3.9</span> · Vitest <span class="mono">5.1</span></td><td>Linting, formatting and tests.</td><td>One <code>vitest run</code> covers all three packages; server tests start real Fastify instances, PTYs and sockets.</td></tr>
-        <tr><td>Browser checks</td><td>Headless Edge over the DevTools protocol</td><td>Driving a real browser from a script.</td><td>The plan named Playwright. The checks instead drive the Edge already on the Windows machine from PowerShell scripts, at desktop and phone sizes.</td></tr>
+        <tr><td>Browser tests</td><td>Playwright <span class="mono">1.65</span> (Chromium), earlier headless Edge</td><td>Driving a real browser from a script.</td><td>The plan named Playwright; Phases 4 and 5 drove the Windows Edge from PowerShell instead, and those scripts were never committed. Phase 8 brought in Playwright as committed tests CI can run, at desktop and Pixel 7 sizes.</td></tr>
+        <tr><td>CI</td><td>GitHub Actions · <code>scripts/ci-local.sh</code></td><td>Runs every check on each push.</td><td>Two jobs: code (format, types, lint, Vitest, build, Playwright) and deploy (shellcheck, image build and smoke test). The local script runs the same steps until the repo has a remote.</td></tr>
         <tr><td>Container</td><td>Docker <span class="mono">29</span> · Compose <span class="mono">2.40</span> · <code>node:26-bookworm-slim</code> · tini</td><td>Packages the app and its tools into an image.</td><td>One image, two containers: <code>mindxyz</code> (the server, with the secrets) and <code>workspace</code> (terminals as uid 1000 with git, ripgrep, pnpm and build tools, no secrets). tini runs as PID 1 so the shells' finished child processes get cleaned up; Phase 8 removed Compose's <code>init: true</code>, which had pushed tini off PID 1. Ubuntu's <code>docker.io</code> lacks buildx, so builds fall back to <code>DOCKER_BUILDKIT=0</code>.</td></tr>
         <tr><td>HTTPS proxy</td><td>Caddy <span class="mono">2</span> (compose), Caddy or nginx examples for hosts</td><td>A web server that gets certificates by itself.</td><td>Automatic HTTPS, proxies WebSockets, and keeps the <code>Host</code> header the Origin check needs. For <code>localhost</code> it uses its own local certificate authority.</td></tr>
         <tr><td>Bare metal</td><td>two systemd units + <code>deploy/install.sh</code></td><td>Runs MindXYZ as Linux services without Docker.</td><td><code>mindxyz-host.service</code> as the <code>mindxyz</code> terminal user and <code>mindxyz.service</code> as <code>mindxyz-srv</code> with <code>ProtectProc=invisible</code>. Secrets file 0600 root:root, root-owned app files, timestamped releases, upgrade and rollback by re-running.</td></tr>
@@ -578,8 +579,10 @@ sudo ./deploy/install.sh --install-deps</pre>
     <table>
       <thead><tr><th>Command</th><th>What it does</th></tr></thead>
       <tbody>
-        <tr><td class="mono">pnpm test</td><td>Runs all 165 Vitest tests across the three packages.</td></tr>
-        <tr><td class="mono">pnpm typecheck</td><td>Checks types in every package with <code>tsc</code>.</td></tr>
+        <tr><td class="mono">pnpm test</td><td>Runs all 198 Vitest tests across the three packages.</td></tr>
+        <tr><td class="mono">pnpm test:e2e</td><td>Runs the 11 Playwright browser tests against the build, with a separate workspace host like a deployment.</td></tr>
+        <tr><td class="mono">scripts/ci-local.sh</td><td>Every CI check in order; <code>--docker</code> adds the image build. CI runs the same on GitHub.</td></tr>
+        <tr><td class="mono">pnpm typecheck</td><td>Checks types in every package and in <code>e2e/</code> with <code>tsc</code>.</td></tr>
         <tr><td class="mono">pnpm lint · pnpm format</td><td>ESLint and Prettier.</td></tr>
         <tr><td class="mono">pnpm build</td><td>Builds <code>packages/web/dist</code> and <code>packages/server/dist</code>.</td></tr>
         <tr><td class="mono">pnpm start</td><td>Runs the built server, which also serves the web build.</td></tr>
@@ -602,7 +605,8 @@ sudo ./deploy/install.sh --install-deps</pre>
         <tr><td class="mono">TERMINAL_IDLE_HOURS · MAX_TERMINALS</td><td class="mono">24 · 20</td><td>When unwatched terminals are killed, and how many may run.</td></tr>
         <tr><td class="mono">MAX_UPLOAD_MB · RG_PATH</td><td class="mono">100 · rg</td><td>Largest upload, and which ripgrep binary to run.</td></tr>
         <tr><td class="mono">HOST_SOCKET</td><td>unset (one process)</td><td>Unix socket of the workspace host. The server connects to it; <code>dist/host.js</code> listens on it.</td></tr>
-        <tr><td class="mono">DATA_DIR</td><td class="mono">~/.local/state/mindxyz</td><td>Server state: the session generation behind "Log out other devices". Must survive restarts.</td></tr>
+        <tr><td class="mono">DATA_DIR</td><td class="mono">~/.local/state/mindxyz</td><td>Server state, mode 700: the session generation behind "Log out other devices", stored API keys and the audit log. Must survive restarts.</td></tr>
+        <tr><td class="mono">LOGIN_RATE_LIMIT</td><td class="mono">5</td><td>Login attempts allowed per IP per minute.</td></tr>
       </tbody>
     </table>
   </div>
@@ -611,9 +615,9 @@ sudo ./deploy/install.sh --install-deps</pre>
 <!-- 07 -->
 <section id="history">
   <h2><span class="num">07</span>Phases 1–8</h2>
-  <p>MindXYZ was built in phases, each one usable and tested before the next began. The first plan set six phases. Phase 7 was added afterwards to run the deploy stack locally, and Phase 8 to fix the eight findings of the architecture review (R1–R8). For each phase: what it set out to do, what was built, why it was built that way, what changed from the plan, and what testing caught.</p>
+  <p>MindXYZ was built in phases, each one usable and tested before the next began. The first plan set six phases. Phase 7 was added afterwards to run the deploy stack locally. Phase 8 is the first phase of the AI agent plan: it fixed the eight findings of the architecture review (R1–R8), then laid the groundwork the agent needs (part 2). For each phase: what it set out to do, what was built, why it was built that way, what changed from the plan, and what testing caught.</p>
   <figure>
-    <div class="growth" role="img" aria-label="Automated tests after each phase: 21, 86, 103, 132, 141, 145, 145, 165.">
+    <div class="growth" role="img" aria-label="Automated tests after each phase: 21, 86, 103, 132, 141, 145, 145, 198.">
       <div><b>21</b><i style="height:15px"></i><span>P1</span></div>
       <div><b>86</b><i style="height:63px"></i><span>P2</span></div>
       <div><b>103</b><i style="height:75px"></i><span>P3</span></div>
@@ -621,9 +625,9 @@ sudo ./deploy/install.sh --install-deps</pre>
       <div><b>141</b><i style="height:103px"></i><span>P5</span></div>
       <div><b>145</b><i style="height:105px"></i><span>P6</span></div>
       <div><b>145</b><i style="height:105px"></i><span>P7</span></div>
-      <div><b>165</b><i style="height:120px"></i><span>P8</span></div>
+      <div><b>198</b><i style="height:144px"></i><span>P8</span></div>
     </div>
-    <figcaption>Unit and integration tests passing at the end of each phase. Browser checks came on top: 25 in Phase 4, 27 more in Phase 5, then deploy checks through Docker and install.sh in Phases 6 to 8. Phase 7 changed no app code, so the count stayed at 145; Phase 8 added 20.</figcaption>
+    <figcaption>Unit and integration tests passing at the end of each phase. Browser checks came on top: 25 in Phase 4, 27 more in Phase 5 (scripted Edge, run by hand), deploy checks through Docker and install.sh in Phases 6 to 8, and 11 Playwright tests that CI runs since Phase 8. Phase 7 changed no app code, so the count stayed at 145; Phase 8 added 53 (20 for the review fixes, 33 for part 2).</figcaption>
   </figure>
 
   <ol class="phases">
@@ -830,7 +834,7 @@ sudo ./deploy/install.sh --install-deps</pre>
     </li>
 
     <li id="phase-8">
-      <div class="ph-head"><span class="ph-num">Phase 8</span><h3>Security fixes from the review (R1–R8)</h3><span class="ph-meta">165 tests · 20 new · live stack checks</span></div>
+      <div class="ph-head"><span class="ph-num">Phase 8 · part 1</span><h3>Security fixes from the review (R1–R8)</h3><span class="ph-meta">165 tests · 20 new · live stack checks</span></div>
       <p class="ph-goal">Goal: fix every finding of the <a href="#review">architecture review</a>, after checking each one in the code first, so that nothing the terminals run (a build script, a dependency, later an AI agent) can reach the login secrets.</p>
       <div class="ph-grid">
         <div><h4>Built</h4><ul>
@@ -855,6 +859,36 @@ sudo ./deploy/install.sh --install-deps</pre>
           <li>Logging out other devices signs out the other cookie and closes its WebSocket. The generation survives restarts.</li>
           <li>Found while testing: rejected WebSocket upgrades kept the server from closing until the WebSocket plugin was registered before the auth hook. Compose's <code>init: true</code> had pushed tini off PID 1. <code>rotate</code> recreated the workspace container until <code>--no-deps</code> was added.</li>
           <li>Secret and password rotated, since the old values were readable inside the IDE.</li>
+        </ul></div>
+      </div>
+    </li>
+
+    <li id="phase-8b">
+      <div class="ph-head"><span class="ph-num">Phase 8 · part 2</span><h3>Groundwork for the agent: diffs, command runner, key store, audit log, CI</h3><span class="ph-meta">198 tests · 33 new · 11 browser tests</span></div>
+      <p class="ph-goal">Goal: everything the AI agent (Phases 9–12) will stand on, and the tests to prove it, before any agent code exists. The planning board's Phase 8 asked for the review fixes and a diff view; the gap analysis added the rest.</p>
+      <div class="ph-grid">
+        <div><h4>Built</h4><ul>
+          <li><b>Diff view</b> (<code>@codemirror/merge</code>, unified): <em>±</em> in the toolbar or <em>Compare with last commit</em> in a changed file's menu shows the editor's text against the last commit. After a save conflict, <em>Compare…</em> shows disk against yours with <em>Keep mine</em> / <em>Use disk</em> on each change, then <em>Save result</em>.</li>
+          <li><b>Git for a folder of projects:</b> status covers each top-level folder that is a repository (like <code>~/projects/mindxyz</code>); <code>GET /api/git/file</code> gives a file's committed text from its own repository.</li>
+          <li><b>Command runner</b> <code>POST /api/exec</code>: exit code, output without color codes (start and end kept when long), timeout. It runs as a visible terminal tab, <code>▶ command</code>, that anyone can stop.</li>
+          <li><b>Changes announced to every tab:</b> saves, renames, uploads and deletes made through the routes reach all clients, watched folder or not.</li>
+          <li><b>Key store</b> on the server (<code>secrets.json</code>, mode 600) with an <em>API keys</em> section in Settings: set, replace, remove; the browser sees only name and last four characters.</li>
+          <li><b>Audit log</b> (<code>audit.jsonl</code>, mode 600, rotated at 10 MB) of every change and login, with <em>Recent activity</em> in Settings.</li>
+          <li><b>CI and browser tests:</b> GitHub Actions (format, types, lint, unit, Playwright, shellcheck, image) and <code>scripts/ci-local.sh</code>. First git commit.</li>
+          <li><b>Safety model written down:</b> command allow/deny rules will be guardrails, not a boundary (README).</li>
+        </ul></div>
+        <div><h4>Why this way</h4><ul>
+          <li><b>Exec in a terminal, not a hidden child process:</b> whatever an agent runs is on screen and has a stop button, and it reuses the PTY manager's limits and cleanup.</li>
+          <li><b>Audit detail in a response header:</b> the workspace host says what it changed in <code>x-mindxyz-audit</code>; the server moves it into the log and strips it. The log stays on the server's side, out of the terminals' reach, without parsing proxied bodies.</li>
+          <li><b>Keys on the server, never back to the browser:</b> a stolen session can replace a key but not read one. In one-process development the UI warns that terminals could read them.</li>
+          <li><b>Unified diff, not side by side:</b> one column works on a phone too.</li>
+          <li><b>Playwright against the real split setup:</b> <code>e2e/serve.mjs</code> starts host and server as two processes, so browser tests cover the proxy path a deployment uses.</li>
+        </ul></div>
+        <div><h4>Verified</h4><ul>
+          <li>Vitest: exec (exit codes, colors, cwd, timeout, stop from a tab, audit), keys (never returned, mode 600, restart, split mode), audit (details, failed logins, no bodies, rotation), nested repositories, change broadcasts. Each runs in one-process and split mode.</li>
+          <li>Playwright, 11 tests: login, edit and save, conflict merge, compare with last commit, terminal without secrets, exec tab, outside writes, paused notice, API keys, log out other devices, phone layout. Screenshots checked in light and dark.</li>
+          <li>Live Docker stack through Caddy: 13 checks. Exec runs as <code>node</code> with no secrets, and the server's <code>/data</code> is not mounted in the workspace container. The key value is never returned. Audit entries arrive through the proxy, and the header does not reach the browser.</li>
+          <li>Found while testing: the diff joins changes only one line apart into one, so the conflict test spaces them out. Chromium needed three system libraries this WSL lacked; they were extracted locally, without root.</li>
         </ul></div>
       </div>
     </li>
@@ -1045,7 +1079,7 @@ sudo ./deploy/install.sh --install-deps</pre>
         <tr><td>client → server</td><td class="mono">term:kill</td><td class="mono">{id}</td><td>End the process.</td></tr>
         <tr><td>server → client</td><td class="mono">pong</td><td class="mono">{id, serverTime}</td><td>Reply to ping.</td></tr>
         <tr><td>server → client</td><td class="mono">error</td><td class="mono">{message}</td><td>Invalid message or unknown terminal.</td></tr>
-        <tr><td>server → client</td><td class="mono">fs:changed</td><td class="mono">{dir, path, kind}</td><td>A watched folder changed.</td></tr>
+        <tr><td>server → client</td><td class="mono">fs:changed</td><td class="mono">{path, kind}</td><td>A watched folder changed. Changes made through the IDE's own routes go to every client, watched or not.</td></tr>
         <tr><td>server → client</td><td class="mono">fs:watch-error</td><td class="mono">{code, message}</td><td>Watching stopped (e.g. <code>ENOSPC</code>); the client polls instead.</td></tr>
         <tr><td>server → client</td><td class="mono">term:sessions</td><td class="mono">{sessions[]}</td><td>Sent to every client whenever the list changes.</td></tr>
         <tr><td>server → client</td><td class="mono">term:created</td><td class="mono">{id, requestId?}</td><td>Lets the creating tab open the new terminal.</td></tr>
@@ -1059,7 +1093,7 @@ sudo ./deploy/install.sh --install-deps</pre>
 <!-- 07 -->
 <section id="api">
   <h2><span class="num">10</span>REST API</h2>
-  <p>Everything is under <code>/api</code>. The server answers <code>health</code> and <code>auth/*</code> itself; in split mode it proxies every other route to the workspace host after the checks. All routes need a session except <code>health</code> and <code>login</code>. Mutating requests also need <code>X-Requested-With: mindxyz</code> and a same-origin <code>Origin</code>. Error bodies are <code>{error}</code>; errno codes map to statuses (ENOENT → 404, EEXIST → 409).</p>
+  <p>Everything is under <code>/api</code>. The server answers <code>health</code>, <code>auth/*</code>, <code>secrets</code> and <code>audit</code> itself; in split mode it proxies every other route to the workspace host after the checks. Every request that changes something is written to the audit log. All routes need a session except <code>health</code> and <code>login</code>. Mutating requests also need <code>X-Requested-With: mindxyz</code> and a same-origin <code>Origin</code>. Error bodies are <code>{error}</code>; errno codes map to statuses (ENOENT → 404, EEXIST → 409).</p>
   <div class="table-wrap">
     <table>
       <thead><tr><th>Method</th><th>Route</th><th>Does</th><th>Notable responses</th></tr></thead>
@@ -1079,7 +1113,12 @@ sudo ./deploy/install.sh --install-deps</pre>
         <tr><td>GET</td><td class="mono">/api/search/files?q=</td><td>Fuzzy-ranked paths from <code>rg --files</code></td><td>501 rg missing</td></tr>
         <tr><td>GET</td><td class="mono">/api/search/text?q=&amp;regex=&amp;case=&amp;word=&amp;glob=</td><td>Matches with character ranges</td><td>400 bad regex</td></tr>
         <tr><td>GET</td><td class="mono">/api/tasks</td><td>Detected npm, make, gradle, maven, cargo, go, python, compose and cmake tasks</td><td>200</td></tr>
-        <tr><td>GET</td><td class="mono">/api/git/status</td><td>Branch and per-file status (M A D R U C)</td><td>200 {repo:false}</td></tr>
+        <tr><td>GET</td><td class="mono">/api/git/status</td><td>Branch, repositories (the workspace's own, or its top-level folders') and per-file status (M A D R U C)</td><td>200 {repo:false}</td></tr>
+        <tr><td>GET</td><td class="mono">/api/git/file?path=</td><td>The file's text in the last commit of its repository, for the diff view</td><td>200 {repo, tracked, content}</td></tr>
+        <tr><td>POST</td><td class="mono">/api/exec</td><td>Runs {command, cwd?, timeoutSec?, maxOutputKb?} to completion in a visible terminal; returns exit code and plain output</td><td>200 {exitCode, timedOut, killed} · 429 too many terminals</td></tr>
+        <tr><td>GET</td><td class="mono">/api/secrets</td><td>Stored key names, last four characters, dates; never values</td><td>200 {isolated, persistent}</td></tr>
+        <tr><td>PUT · DELETE</td><td class="mono">/api/secrets/:NAME</td><td>Set {value} or remove a key (names like <code>ANTHROPIC_API_KEY</code>)</td><td>400 bad name · 404</td></tr>
+        <tr><td>GET</td><td class="mono">/api/audit?limit=</td><td>Latest audit entries, newest first</td><td>200</td></tr>
         <tr><td>GET</td><td class="mono">/ws</td><td>WebSocket upgrade (session + Origin)</td><td>401 · 403</td></tr>
       </tbody>
     </table>
@@ -1106,6 +1145,10 @@ sudo ./deploy/install.sh --install-deps</pre>
         <tr><td>Secrets file inside the workspace (R1, E1)</td><td>Settings files live in <code>~/.config/mindxyz/</code> (mode 600). <code>docker-local.sh</code> refuses to create one inside the workspace and moves an old <code>deploy/.env</code> out; <code>check</code> verifies it</td><td class="mono">scripts/docker-local.sh</td></tr>
         <tr><td>Secrets file readable by the service user (R8)</td><td><code>/etc/mindxyz/mindxyz.env</code> is 0600 root:root, reset and verified on every install; systemd reads it as root</td><td class="mono">deploy/install.sh</td></tr>
         <tr><td>Live updates stopping silently (R6)</td><td>Watch-limit errors reach the browser, which says so and polls</td><td class="mono">fs/watcher.ts · sync.ts</td></tr>
+        <tr><td>Provider API keys leaking</td><td>Kept by the server in <code>DATA_DIR/secrets.json</code> (mode 600, folder 700), out of the terminal user's reach in the deploy setups. The browser can set and remove keys, never read them back; a stolen session cannot read them either</td><td class="mono">secrets.ts</td></tr>
+        <tr><td>Changes without a trace</td><td>Every change and login attempt is appended to <code>DATA_DIR/audit.jsonl</code> (mode 600) by the server, which terminals cannot write to. It holds paths, commands and key names, never contents, values or passwords</td><td class="mono">audit.ts · proxy.ts</td></tr>
+        <tr><td>Commands run out of sight</td><td>The command runner starts each command in a terminal tab everyone sees and can stop, with a timeout and an output cap</td><td class="mono">exec.ts</td></tr>
+        <tr><td>Agent command rules taken for security</td><td>Allow and deny rules for the coming agent are documented as guardrails only: matching command text is easy to get around. The boundaries are the separate terminal user, approvals, edit snapshots and limits</td><td class="mono">README</td></tr>
         <tr><td>rg flag injection</td><td>The query is passed with <code>-e</code>, after the options</td><td class="mono">search/routes.ts</td></tr>
         <tr><td>Private data in the browser cache</td><td>The service worker never handles <code>/api</code> or <code>/ws</code>; only hashed assets are long-cached</td><td class="mono">pwa/sw.js · app.ts</td></tr>
         <tr><td>Misconfigured production</td><td>Refuses to start without <code>SESSION_SECRET</code> (≥32 characters) and <code>AUTH_PASSWORD_HASH</code></td><td class="mono">config.ts</td></tr>
@@ -1145,8 +1188,8 @@ sudo ./deploy/install.sh --install-deps</pre>
 <!-- 10 -->
 <section id="tests">
   <h2><span class="num">13</span>Test cases</h2>
-  <p>There are four kinds of checks. <strong>Unit</strong> tests check one function on its own. <strong>Integration</strong> tests start real Fastify instances, PTYs and WebSockets and talk to them; both run with <code>pnpm test</code>. <strong>Browser</strong> checks drive headless Edge over the DevTools protocol against the dev server and against a production build on port 3100. <strong>Deploy</strong> checks run the built Docker stack through Caddy at <code>https://localhost</code>, <code>install.sh</code> without root into a temporary prefix, and (Phases 7 and 8) <code>scripts/docker-local.sh</code> against the long-running local stack.</p>
-  <p>Status is from the last runs on 2026-11-05 (browser) and 2026-11-26 (unit, integration, deploy). The 165 count includes a table-driven language test that runs one case per file name. Phase 8 added 20 tests, marked "R…" where they cover a review finding, and a "Split mode" group that runs a real workspace host behind a unix socket.</p>
+  <p>There are four kinds of checks. <strong>Unit</strong> tests check one function on its own. <strong>Integration</strong> tests start real Fastify instances, PTYs and WebSockets and talk to them; both run with <code>pnpm test</code>. <strong>Browser</strong> tests: since Phase 8, Playwright (<code>e2e/</code>, run by CI) against a build with a separate workspace host; before that, scripted headless Edge over the DevTools protocol against the dev server and a production build on port 3100. <strong>Deploy</strong> checks run the built Docker stack through Caddy at <code>https://localhost</code>, <code>install.sh</code> without root into a temporary prefix, and (Phases 7 and 8) <code>scripts/docker-local.sh</code> against the long-running local stack.</p>
+  <p>Status is from the last runs on 2026-11-05 (Edge checks), 2026-11-26 (Phase 8 part 1 deploy checks) and 2026-11-27 (unit, integration, Playwright, live stack). The 198 count includes a table-driven language test that runs one case per file name. Phase 8 added 53 tests: "R…" marks those that cover a review finding, the "Split mode" group runs a real workspace host behind a unix socket, and the exec, keys and audit groups run in both modes.</p>
   <div class="controls">
     <label class="mono" for="test-filter">Filter</label>
     <input id="test-filter" type="search" placeholder="e.g. etag, symlink, terminal, offline">
@@ -1178,13 +1221,14 @@ sudo ./deploy/install.sh --install-deps</pre>
         <li>Not yet tested on a real phone (iOS Safari, Android Chrome); all mobile checks ran in emulation.</li>
         <li>The file tree is not virtualized; very large folders render every row.</li>
         <li>When several devices share a terminal, the last one to resize sets its size.</li>
-        <li>Git is status only: no diff view, staging or commit.</li>
+        <li>Git shows status and diffs, but has no staging or commit; that happens in the terminal.</li>
+        <li>No GitHub remote yet, so the CI workflow has not run on GitHub; <code>scripts/ci-local.sh</code> runs the same steps locally.</li>
         <li>Uploads show no progress bar. Touch scrolling in the terminal has no momentum.</li>
         <li>No language servers, debugger or extensions, by design.</li>
         <li>The real systemd install (as root, with the <code>mindxyz</code> and <code>mindxyz-srv</code> users) has not been run on this machine yet. <code>install.sh</code> was tested without root, where both processes run as one user, so the R2 separation there is proven only by the unit files and the Docker run.</li>
         <li>Upgrading restarts the workspace host, which ends running terminals; only server restarts keep them (R3).</li>
         <li>Development mode runs everything in one process, where terminals can read the server's secrets.</li>
-        <li>The "Live updates paused" notice and the "Log out other devices" button were checked by tests and the live stack, not yet in a browser.</li>
+        <li>The audit log records HTTP changes; keystrokes typed into terminals are not recorded.</li>
         <li>Ubuntu's <code>docker.io</code> package lacks <code>buildx</code>. <code>docker-local.sh</code> falls back to the legacy builder by itself; a plain <code>docker compose build</code> needs <code>docker-buildx</code> installed.</li>
         <li>The local stack edits the real <code>~/projects</code> folder. That is intended, but a destructive command in its terminal is destructive for real.</li>
       </ul>
@@ -1194,7 +1238,7 @@ sudo ./deploy/install.sh --install-deps</pre>
       <ul class="tight">
         <li>Phase 6: Docker image, Compose with Caddy, systemd unit and <code>install.sh</code>, host proxy examples, README deploy and security notes.</li>
         <li>Phase 7: <code>scripts/docker-local.sh</code> runs that same stack at <code>https://localhost</code>, with the workspace on <code>~/projects</code>.</li>
-        <li>Phase 8: every review finding (R1–R8, plus E1–E3) fixed and verified; the server and the workspace host now run apart.</li>
+        <li>Phase 8: every review finding (R1–R8, plus E1–E3) fixed and verified; the server and the workspace host now run apart. Then the agent groundwork: diff view, command runner, key store, audit log, CI and Playwright.</li>
         <li>Details, reasons and test findings for every phase are in <a href="#history">Phases 1–8</a>.</li>
       </ul>
     </div>
@@ -1203,7 +1247,8 @@ sudo ./deploy/install.sh --install-deps</pre>
       <ul class="tight">
         <li>Run the real systemd install once as root and repeat the isolation check there.</li>
         <li>Test on a real phone; virtualize the file tree.</li>
-        <li>The MCP server and agent plan (Phases 9–12 on the planning board), now that terminals can't reach the secrets.</li>
+        <li>Phase 9: the MCP server. One tool registry over the routes above, <code>/mcp</code> with scoped, revocable tokens kept in the key store, and every call in the audit log.</li>
+        <li>Phases 10–12: the agent loop, its panel with approvals and diffs, then long sessions and more model providers.</li>
         <li>A containers panel (list, start/stop, logs, shell into a container).</li>
         <li>Open VSX support, from declarative themes and grammars up to language servers.</li>
       </ul>
@@ -1345,6 +1390,33 @@ sudo ./deploy/install.sh --install-deps</pre>
     ['Git', 'Parses porcelain output including renames and untracked files', U, S + 'tasks-git-transfer.test.ts'],
     ['Git', 'Reports branch and per-file status relative to the workspace', I, S + 'tasks-git-transfer.test.ts'],
     ['Git', 'repo: false outside a repository', I, S + 'tasks-git-transfer.test.ts'],
+    ['Git', 'Covers top-level repositories in a folder of projects', I, S + 'tasks-git-transfer.test.ts'],
+    ['Git', 'Serves a file as it is in the last commit; refuses paths outside', I, S + 'tasks-git-transfer.test.ts'],
+    ['Exec', 'Output cleanup removes colors and keeps the end of redrawn lines', U, S + 'exec.test.ts'],
+    ['Exec', 'Long output keeps the start and the end', U, S + 'exec.test.ts'],
+    ['Exec', 'Short output is not marked as cut', U, S + 'exec.test.ts'],
+    ...['one process', 'split mode'].flatMap((mode) => [
+      ['Exec', 'Returns the exit code and output without colors (' + mode + ')', I, S + 'exec.test.ts'],
+      ['Exec', 'Runs in the requested folder, inside the workspace only (' + mode + ')', I, S + 'exec.test.ts'],
+      ['Exec', 'Stops a command that runs too long (' + mode + ')', I, S + 'exec.test.ts'],
+      ['Exec', 'Shows as a terminal every client sees; closing it stops the command (' + mode + ')', I, S + 'exec.test.ts'],
+      ['Exec', 'Recorded in the audit log with command and exit code (' + mode + ')', I, S + 'exec.test.ts'],
+      ['Exec', 'Rejects a missing command (' + mode + ')', I, S + 'exec.test.ts'],
+    ]),
+    ['Keys', 'Stores a key; only its name and last characters are ever shown', I, S + 'admin.test.ts'],
+    ['Keys', 'Kept in a mode 600 file across restarts, whitespace trimmed', I, S + 'admin.test.ts'],
+    ['Keys', 'Removes a key; 404 for a missing one', I, S + 'admin.test.ts'],
+    ['Keys', 'Rejects bad names and empty values', I, S + 'admin.test.ts'],
+    ['Keys', 'Needs a session and the CSRF header', I, S + 'admin.test.ts'],
+    ['Keys', 'Split mode: served by the server, unknown to the workspace host', I, S + 'admin.test.ts'],
+    ...['one process', 'split mode'].flatMap((mode) => [
+      ['Audit', 'Records changes with what changed, never contents; header never reaches the browser (' + mode + ')', I, S + 'admin.test.ts'],
+      ['Audit', 'Records refused changes and failed logins, without the password (' + mode + ')', I, S + 'admin.test.ts'],
+      ['Audit', 'Does not record reads (' + mode + ')', I, S + 'admin.test.ts'],
+      ['Audit', 'Appends to a mode 600 file (' + mode + ')', I, S + 'admin.test.ts'],
+    ]),
+    ['Audit', 'Moves a full log aside, keeps one older file, reads across both', U, S + 'admin.test.ts'],
+    ['Live updates', 'Changes made through the IDE reach clients that watch nothing', I, S + 'admin.test.ts'],
     ['Transfer', 'Uploads into a folder; skips existing names unless overwrite=1', I, S + 'tasks-git-transfer.test.ts'],
     ['Transfer', 'Strips folder parts from uploaded file names', I, S + 'tasks-git-transfer.test.ts'],
     ['Transfer', 'Refuses uploads outside the workspace or without the CSRF header', I, S + 'tasks-git-transfer.test.ts'],
@@ -1400,6 +1472,20 @@ sudo ./deploy/install.sh --install-deps</pre>
     ['Socket', 'Dispatches typed messages and ignores invalid ones', U, W + 'ws.test.ts'],
     ['Socket', 'Does not reconnect after close()', U, W + 'ws.test.ts'],
     ['Socket', 'Backoff grows and caps at 30 s', U, W + 'ws.test.ts'],
+    // Browser: Playwright (e2e/, run by CI) against a build with a separate workspace host
+    ...[
+      'Login refuses a wrong password, opens the workspace with the right one',
+      'Edits a file and saves it with Ctrl+S',
+      'A save conflict is resolved change by change in the diff view',
+      'Compares a changed file with the last commit, in a repository one folder down',
+      'A terminal runs commands as a user without the server secrets',
+      'A command run through the API shows up as a terminal',
+      'A write from elsewhere reaches an open editor',
+      'Shows when live updates are paused',
+      'API keys are stored on the server and never shown again',
+      '"Log out other devices" signs out another browser',
+      'Phone (Pixel 7): one view at a time with a bottom bar',
+    ].map((c) => ['Playwright', c, B, 'e2e/ide.spec.ts']),
     // Browser: Phase 4 (dev server, desktop then phone)
     ...[
       'Ctrl+P opens Go to file', 'Fuzzy result: README.md first', 'Enter opens the file',
@@ -1476,6 +1562,14 @@ sudo ./deploy/install.sh --install-deps</pre>
       'Both rendered units pass systemd-analyze verify', 'Host + server run as two processes; health reports the host',
       'Workspace host refuses SESSION_SECRET', 'Dev run loads ~/.config/mindxyz/dev.env',
     ].map((c) => ['Phase 8 systemd/dev', c, 'deploy', 'install-test.sh']),
+    // Deploy: Phase 8 part 2 against the live stack through Caddy
+    ...[
+      'Exec answers with the exit code', 'Exec runs as node with no secrets in its environment',
+      'The server\'s /data volume is not mounted in the workspace container',
+      'Audit header is stripped before the browser', 'Last-commit text of a file in ~/projects/mindxyz',
+      'Git status covers ~/projects/mindxyz', 'Key stored; value never returned; store isolated and persistent',
+      'Audit has the command, exit code and key name, never the value', 'check still passes after the upgrade',
+    ].map((c) => ['Phase 8 live', c, 'deploy', 'p8-live.mjs']),
   ];
 
   const prefix = { unit: 'U', integration: 'I', browser: 'B', deploy: 'D' };
