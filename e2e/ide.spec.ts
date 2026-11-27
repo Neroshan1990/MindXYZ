@@ -342,6 +342,80 @@ test('in Plan mode the agent cannot change files', async ({ page }) => {
   expect(readWorkspace('agent.txt')).toBe('one\ntwo\n');
 });
 
+test('agent replies are formatted Markdown, with safe links and no remote images', async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const imageRequests: string[] = [];
+  page.on('request', (r) => {
+    if (r.url().includes('img.example.test')) imageRequests.push(r.url());
+  });
+  await login(page);
+  await openAgent(page);
+  await ask(page, 'Show me formatting');
+  const reply = transcript(page).locator('.agent-msg.assistant').last();
+  await expect(reply.locator('h2')).toHaveText('Summary');
+  await expect(reply.locator('strong')).toHaveText('what changed');
+  await expect(reply.locator('em')).toHaveText('care');
+  await expect(reply.locator('ul').first().locator('li')).toHaveCount(2);
+  await expect(reply.locator('ol li')).toHaveCount(2);
+  await expect(reply.locator('input[type=checkbox]')).toHaveCount(2);
+  await expect(reply.locator('table tbody tr')).toHaveCount(2);
+  await expect(reply.locator('th').nth(1)).toHaveText('Lines');
+  await expect(reply.locator('blockquote')).toHaveText('A quoted line.');
+  await expect(reply).not.toContainText('**');
+  await expect(reply).not.toContainText('| ---');
+
+  // Code: language label, editor colors, Copy.
+  const block = reply.locator('.agent-codeblock');
+  await expect(block.locator('.agent-codeblock-head')).toContainText('TypeScript');
+  await expect(block.locator('.tok-keyword').first()).toHaveText('const');
+  await expect(block.locator('.tok-comment')).toHaveText('// the answer');
+  await block.getByRole('button', { name: 'Copy' }).click();
+  await expect(block.getByRole('button', { name: 'Copied' })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+    'const answer: number = 42; // the answer',
+  );
+
+  // Links: web links open in a new tab, javascript: is plain text, the image is not loaded.
+  const docs = reply.getByRole('link', { name: 'the docs' });
+  await expect(docs).toHaveAttribute('href', 'https://example.com/docs');
+  await expect(docs).toHaveAttribute('target', '_blank');
+  await expect(docs).toHaveAttribute('rel', 'noopener noreferrer');
+  await expect(reply.getByRole('link', { name: 'bad' })).toHaveCount(0);
+  await expect(reply).toContainText('bad');
+  await expect(reply.locator('img')).toHaveCount(0);
+  await expect(reply.locator('.agent-md-image')).toContainText('image: chart (img.example.test)');
+  expect(imageRequests).toEqual([]);
+
+  // Copy reply gives the Markdown as written.
+  await reply.getByRole('button', { name: 'Copy reply' }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('## Summary');
+
+  // A file path in inline code opens that file in the editor.
+  await reply.getByRole('button', { name: 'agent.txt:2' }).click();
+  await expect(page.locator('.editor-pane .crumbs')).toHaveText('agent.txt');
+});
+
+test('phone layout: formatted replies fit the screen @phone', async ({ page }) => {
+  await login(page);
+  await page.locator('.bottomnav').getByRole('button', { name: /Agent/ }).tap();
+  await page.getByRole('button', { name: 'New', exact: true }).tap();
+  await page.getByLabel('Message to the agent').fill('Show me formatting on the phone');
+  await page.getByRole('button', { name: 'Send' }).tap();
+  const reply = transcript(page).locator('.agent-msg.assistant').last();
+  await expect(reply.locator('table')).toBeVisible();
+  await expect(reply.locator('.agent-codeblock .tok-keyword').first()).toBeVisible();
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(overflow).toBeLessThanOrEqual(0);
+  const box = await reply.boundingBox();
+  const width = page.viewportSize()!.width;
+  expect(box!.x + box!.width).toBeLessThanOrEqual(width);
+});
+
 test('phone layout: the agent is one of the views @phone', async ({ page }) => {
   await login(page);
   await page.locator('.bottomnav').getByRole('button', { name: /Agent/ }).tap();

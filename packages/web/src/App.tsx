@@ -1,5 +1,11 @@
-import { useEffect, useState, useSyncExternalStore, type CSSProperties } from 'react';
-import { AgentPanel } from './agent/AgentPanel';
+import {
+  Suspense,
+  lazy,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+  type CSSProperties,
+} from 'react';
 import { LoginPage } from './auth/LoginPage';
 import { EditorPane } from './editor/EditorPane';
 import { hasUnsavedChanges, saveDoc } from './editor/session';
@@ -17,6 +23,11 @@ import { TerminalTextSheet } from './terminal/TextSheet';
 import { ContextMenu, Toasts } from './ui/ContextMenu';
 import { DialogHost, confirmDialog } from './ui/dialogs';
 import { GearIcon, PlayIcon, SearchIcon } from './ui/icons';
+
+// The agent panel (with its Markdown renderer) is its own chunk, loaded when first opened.
+const AgentPanel = lazy(() =>
+  import('./agent/AgentPanel').then((m) => ({ default: m.AgentPanel })),
+);
 
 const MOBILE_QUERY = '(max-width: 767.98px)';
 const isMobileNow = () => matchMedia(MOBILE_QUERY).matches;
@@ -283,7 +294,9 @@ function Workbench() {
         ) : sidebar === 'search' ? (
           <SearchPanel />
         ) : (
-          <AgentPanel />
+          <Suspense fallback={<p className="muted-text small agent-loading">Loading the agent…</p>}>
+            <AgentPanel />
+          </Suspense>
         )}
       </aside>
 

@@ -1316,7 +1316,7 @@ sudo ./deploy/install.sh --install-deps</pre>
         <li>Development mode runs everything in one process, where terminals can read the server's secrets.</li>
         <li>The audit log records HTTP changes and tool calls; keystrokes typed into terminals are not recorded.</li>
         <li>MCP uses access tokens only: claude.ai custom connectors, which need OAuth, cannot connect yet.</li>
-        <li>The agent panel shows replies as plain text (no Markdown) and edits as old and new text, not a diff; no compaction yet, so very long sessions will hit the context limit.</li>
+        <li>The agent panel shows edits as old and new text, not a diff; no compaction yet, so very long sessions will hit the context limit.</li>
         <li>Commands the agent runs cannot be undone; only file changes made through its tools can.</li>
         <li>Ubuntu's <code>docker.io</code> package lacks <code>buildx</code>. <code>docker-local.sh</code> falls back to the legacy builder by itself; a plain <code>docker compose build</code> needs <code>docker-buildx</code> installed.</li>
         <li>The local stack edits the real <code>~/projects</code> folder. That is intended, but a destructive command in its terminal is destructive for real.</li>
@@ -1338,7 +1338,7 @@ sudo ./deploy/install.sh --install-deps</pre>
       <ul class="tight">
         <li>Run the real systemd install once as root and repeat the isolation check there.</li>
         <li>Test on a real phone; virtualize the file tree.</li>
-        <li>Phase 11: the agent UI: diffs in approvals, Markdown replies, a model picker in the panel, a polished phone layout.</li>
+        <li>Phase 11, the rest of the agent UI: diffs in approvals, a model picker in the panel, a polished phone layout. (Formatted replies are done: Markdown with tables, highlighted code with Copy, clickable file paths, no remote images.)</li>
         <li>Phase 12: compaction for long sessions, a cost meter, an Undo history view, Gemini and OpenAI-compatible providers. OAuth for claude.ai connectors when wanted.</li>
         <li>A containers panel (list, start/stop, logs, shell into a container).</li>
         <li>Open VSX support, from declarative themes and grammars up to language servers.</li>

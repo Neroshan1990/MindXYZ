@@ -209,6 +209,7 @@ The **Agent** panel (✦ in the activity bar, or _Agent_ in the phone's bottom b
 
 1. **Setup:** add `ANTHROPIC_API_KEY` in Settings → API keys. Model, effort, limits and rules are in Settings → Agent. The defaults are Claude Opus 5.5, `medium` effort and Manual mode.
 2. **Use:** write a message and send it (Ctrl+Enter). You see its progress notes, each tool call and the reply as they arrive. **Stop** ends the run at any point, a command it started included.
+3. **Replies** are formatted: headings, lists, tables, and code blocks in the editor's colors with a **Copy** button (**Copy reply** copies the whole reply as Markdown). A file path in a reply, like `src/app.ts:42`, opens that file at that line. Web links open in a new tab; other kinds of links are shown as text, and images in replies are never loaded, so text the agent read can't make your browser contact another site on its own.
 
 | Mode      | Reads and searches | File changes, Show in IDE | Commands      |
 | --------- | ------------------ | ------------------------- | ------------- |

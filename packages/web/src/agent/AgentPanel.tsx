@@ -11,6 +11,7 @@ import { openFile } from '../editor/session';
 import { openSettings } from '../settings/SettingsDialog';
 import { errorMessage, notify } from '../store';
 import { confirmDialog, promptDialog } from '../ui/dialogs';
+import { CopyButton, Markdown } from './Markdown';
 import {
   decide,
   deleteSession,
@@ -49,24 +50,9 @@ const tokens = (n: number) =>
       ? `${Math.round(n / 1000)}k`
       : String(n);
 
-/** Plain text with ``` fenced blocks shown as code. */
-function RichText({ text }: { text: string }) {
-  const parts = text.split(/```[^\n]*\n?/);
-  return (
-    <>
-      {parts.map((p, i) =>
-        i % 2 === 1 ? (
-          <pre key={i} className="agent-code">
-            {p.replace(/\n$/, '')}
-          </pre>
-        ) : p.trim() ? (
-          <p key={i} className="agent-text">
-            {p.trim()}
-          </p>
-        ) : null,
-      )}
-    </>
-  );
+/** What the user typed, as typed: line breaks kept, no Markdown. */
+function UserText({ text }: { text: string }) {
+  return <p className="agent-text">{text.trim()}</p>;
 }
 
 function PathLink({ path }: { path: string }) {
@@ -245,7 +231,7 @@ function Transcript() {
     if (e.type === 'user') {
       items.push(
         <div key={seq} className="agent-msg user">
-          <RichText text={e.text} />
+          <UserText text={e.text} />
         </div>,
       );
     } else if (e.type === 'assistant') {
@@ -253,11 +239,14 @@ function Transcript() {
       items.push(
         <div key={seq} className="agent-msg assistant">
           {e.notes.map((n, i) => (
-            <p key={i} className="agent-note">
-              {n}
-            </p>
+            <Markdown key={i} text={n} className="agent-note" />
           ))}
-          {e.text && <RichText text={e.text} />}
+          {e.text && <Markdown text={e.text} />}
+          {e.text && (
+            <div className="agent-msg-foot">
+              <CopyButton text={e.text} label="Copy reply" title="Copy this reply as Markdown" />
+            </div>
+          )}
         </div>,
       );
     } else if (e.type === 'tool_call') {
@@ -310,8 +299,8 @@ function Transcript() {
       {items}
       {(streamNotes || streamText) && (
         <div className="agent-msg assistant streaming">
-          {streamNotes && <p className="agent-note">{streamNotes}</p>}
-          {streamText && <RichText text={streamText} />}
+          {streamNotes && <Markdown text={streamNotes} streaming className="agent-note" />}
+          {streamText && <Markdown text={streamText} streaming />}
         </div>
       )}
       {state === 'running' && !streamText && (
