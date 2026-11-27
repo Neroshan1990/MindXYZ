@@ -238,7 +238,7 @@ ol.phases > li { background: var(--surface); border: 1px solid var(--line); bord
   <a href="#packages"><span class="num">04</span>Packages</a>
   <a href="#stack"><span class="num">05</span>Tech stack</a>
   <a href="#running"><span class="num">06</span>Running it</a>
-  <a href="#history"><span class="num">07</span>Phases 1–9</a>
+  <a href="#history"><span class="num">07</span>Phases 1–10</a>
   <a href="#flows"><span class="num">08</span>Flows</a>
   <a href="#protocol"><span class="num">09</span>WebSocket protocol</a>
   <a href="#api"><span class="num">10</span>REST API</a>
@@ -253,12 +253,12 @@ ol.phases > li { background: var(--surface); border: 1px solid var(--line); bord
 <!-- 01 -->
 <section id="overview">
   <h1>MindXYZ architecture</h1>
-  <p class="lede">MindXYZ is a code editor that lives on a server and opens in a web browser. You get a file explorer, an editor with syntax highlighting and real terminals, on a desktop or a phone. It is built for one owner. This page is written for someone new to the project: it explains every part, why each choice was made, and how the project got here in eight phases.</p>
+  <p class="lede">MindXYZ is a code editor that lives on a server and opens in a web browser. You get a file explorer, an editor with syntax highlighting and real terminals, on a desktop or a phone. It is built for one owner. This page is written for someone new to the project: it explains every part, why each choice was made, and how the project got here in ten phases.</p>
   <div class="facts">
-    <div class="fact"><b>9 of 12</b><span>phases done; an MCP server now, the built-in agent (10–12) next</span></div>
+    <div class="fact"><b>10 of 12</b><span>phases done; the built-in agent works, its richer UI (11) and long sessions (12) are next</span></div>
     <div class="fact"><b>3</b><span>packages: shared, server, web</span></div>
-    <div class="fact"><b>219</b><span>unit &amp; integration tests, 24 files</span></div>
-    <div class="fact"><b>13</b><span>Playwright browser tests in CI, after 57 earlier Edge checks</span></div>
+    <div class="fact"><b>279</b><span>unit &amp; integration tests, 27 files</span></div>
+    <div class="fact"><b>18</b><span>Playwright browser tests in CI, after 57 earlier Edge checks</span></div>
     <div class="fact"><b>3</b><span>ways to run it: dev, Docker + Caddy, systemd</span></div>
     <div class="fact"><b>160 KB</b><span>app chunk; libraries cached apart</span></div>
   </div>
@@ -269,7 +269,7 @@ ol.phases > li { background: var(--surface); border: 1px solid var(--line); bord
   <div class="guide">
     <a href="#glossary"><b>New to web servers?</b><span>Start with the words to know.</span></a>
     <a href="#stack"><b>Want the tools?</b><span>Tech stack: what each one is and why.</span></a>
-    <a href="#history"><b>Want the story?</b><span>Phases 1–9, with every change and its reason.</span></a>
+    <a href="#history"><b>Want the story?</b><span>Phases 1–10, with every change and its reason.</span></a>
     <a href="#running"><b>Want to run it?</b><span>Commands for dev, local Docker and servers.</span></a>
   </div>
 </section>
@@ -476,6 +476,7 @@ ol.phases > li { background: var(--surface); border: 1px solid var(--line); bord
         <li><code>protocol.ts</code>: zod unions for every WebSocket message, plus <code>parseClientMessage</code> and <code>parseServerMessage</code>.</li>
         <li><code>fs-types.ts</code>: <code>FsEntry</code>, <code>FileContent</code> and the request schemas. Text files are limited to 5 MB.</li>
         <li><code>features.ts</code>: types for search, tasks and git status.</li>
+        <li><code>admin.ts</code>, <code>agent.ts</code>: keys, tokens, audit; the agent's modes, settings, requests and events.</li>
       </ul>
     </div>
     <div class="card">
@@ -487,6 +488,7 @@ ol.phases > li { background: var(--surface); border: 1px solid var(--line); bord
         <li><code>search/</code>: fuzzy ranking, ripgrep routes. <code>tasks/detect.ts</code>, <code>git/status.ts</code>.</li>
         <li><code>terminal/ptyManager.ts</code>, <code>ws.ts</code> (WebSocket hub), <code>workspace.ts</code> (mounts all of the above).</li>
         <li><code>app.ts</code> + <code>index.ts</code>: the server (CSP, auth, static files, and <code>proxy.ts</code> to the host). <code>host-app.ts</code> + <code>host.ts</code>: the workspace host on a unix socket.</li>
+        <li><code>tools/</code> (registry, 13 tools), <code>mcp/endpoint.ts</code>, and <code>agent/</code>: the loop (<code>service.ts</code>), Claude (<code>anthropic.ts</code>) and a scripted fake, <code>policy.ts</code>, <code>snapshots.ts</code>, <code>sessions.ts</code>, routes and SSE.</li>
       </ul>
     </div>
     <div class="card">
@@ -496,6 +498,7 @@ ol.phases > li { background: var(--surface); border: 1px solid var(--line); bord
         <li><code>editor/</code>: one shared <code>EditorView</code>, a separate <code>EditorState</code> per tab, languages loaded on demand.</li>
         <li><code>terminal/</code>: xterm.js tabs, mobile key bar, touch scrolling, text sheet.</li>
         <li><code>explorer/</code>, <code>palette/</code>, <code>search/</code>, <code>settings/</code>, <code>ui/</code> (dialogs, menus, overlay registry).</li>
+        <li><code>agent/</code>: the Agent panel and its store, following a session over <code>EventSource</code>.</li>
         <li><code>pwa.ts</code>, <code>mobileHistory.ts</code>, <code>pwa/</code> (service worker template and Vite plugin).</li>
       </ul>
     </div>
@@ -530,6 +533,7 @@ ol.phases > li { background: var(--surface); border: 1px solid var(--line); bord
         <tr><td>Quality</td><td>ESLint <span class="mono">10.14</span> · Prettier <span class="mono">3.9</span> · Vitest <span class="mono">5.1</span></td><td>Linting, formatting and tests.</td><td>One <code>vitest run</code> covers all three packages; server tests start real Fastify instances, PTYs and sockets.</td></tr>
         <tr><td>Browser tests</td><td>Playwright <span class="mono">1.65</span> (Chromium), earlier headless Edge</td><td>Driving a real browser from a script.</td><td>The plan named Playwright; Phases 4 and 5 drove the Windows Edge from PowerShell instead, and those scripts were never committed. Phase 8 brought in Playwright as committed tests CI can run, at desktop and Pixel 7 sizes.</td></tr>
         <tr><td>MCP</td><td><code>@modelcontextprotocol/server</code> <span class="mono">2.4</span> · <code>/node</code> <span class="mono">2.1</span> · <code>/client</code> <span class="mono">2.4</span></td><td>The official TypeScript SDK for the Model Context Protocol.</td><td>The split v2 packages: the server side is light and uses our zod 4. <code>NodeStreamableHTTPServerTransport</code> serves <code>/mcp</code> behind Fastify's <code>reply.hijack()</code>; the client package is bundled only into the stdio bridge and used by tests.</td></tr>
+        <tr><td>Model</td><td><code>@anthropic-ai/sdk</code> <span class="mono">1.14</span> · Claude Opus 5.5 / Sonnet 5.5</td><td>Anthropic's official TypeScript SDK for the Claude API.</td><td>Streaming <code>beta.messages.stream()</code> with adaptive thinking shown as progress updates, prompt caching, and server-side fallback when a safety classifier declines. 1.x sends API version 2026-10-21. MindXYZ runs its own loop over a small provider interface, so other providers (Phase 12) and a scripted fake for tests fit in.</td></tr>
         <tr><td>CI</td><td>GitHub Actions · <code>scripts/ci-local.sh</code></td><td>Runs every check on each push.</td><td>Two jobs: code (format, types, lint, Vitest, build, Playwright) and deploy (shellcheck, image build and smoke test). The local script runs the same steps until the repo has a remote.</td></tr>
         <tr><td>Container</td><td>Docker <span class="mono">29</span> · Compose <span class="mono">2.40</span> · <code>node:26-bookworm-slim</code> · tini</td><td>Packages the app and its tools into an image.</td><td>One image, two containers: <code>mindxyz</code> (the server, with the secrets) and <code>workspace</code> (terminals as uid 1000 with git, ripgrep, pnpm and build tools, no secrets). tini runs as PID 1 so the shells' finished child processes get cleaned up; Phase 8 removed Compose's <code>init: true</code>, which had pushed tini off PID 1. Ubuntu's <code>docker.io</code> lacks buildx, so builds fall back to <code>DOCKER_BUILDKIT=0</code>.</td></tr>
         <tr><td>HTTPS proxy</td><td>Caddy <span class="mono">2</span> (compose), Caddy or nginx examples for hosts</td><td>A web server that gets certificates by itself.</td><td>Automatic HTTPS, proxies WebSockets, and keeps the <code>Host</code> header the Origin check needs. For <code>localhost</code> it uses its own local certificate authority.</td></tr>
@@ -615,10 +619,10 @@ sudo ./deploy/install.sh --install-deps</pre>
 
 <!-- 07 -->
 <section id="history">
-  <h2><span class="num">07</span>Phases 1–9</h2>
-  <p>MindXYZ was built in phases, each one usable and tested before the next began. The first plan set six phases. Phase 7 was added afterwards to run the deploy stack locally. Phase 8 is the first phase of the AI agent plan: it fixed the eight findings of the architecture review (R1–R8), then laid the groundwork the agent needs (part 2). Phase 9 put that groundwork behind the Model Context Protocol for outside AI clients. For each phase: what it set out to do, what was built, why it was built that way, what changed from the plan, and what testing caught.</p>
+  <h2><span class="num">07</span>Phases 1–10</h2>
+  <p>MindXYZ was built in phases, each one usable and tested before the next began. The first plan set six phases. Phase 7 was added afterwards to run the deploy stack locally. Phase 8 is the first phase of the AI agent plan: it fixed the eight findings of the architecture review (R1–R8), then laid the groundwork the agent needs (part 2). Phase 9 put that groundwork behind the Model Context Protocol for outside AI clients. Phase 10 built the agent itself on the same tools. For each phase: what it set out to do, what was built, why it was built that way, what changed from the plan, and what testing caught.</p>
   <figure>
-    <div class="growth" role="img" aria-label="Automated tests after each phase: 21, 86, 103, 132, 141, 145, 145, 198, 219.">
+    <div class="growth" role="img" aria-label="Automated tests after each phase: 21, 86, 103, 132, 141, 145, 145, 198, 219, 279.">
       <div><b>21</b><i style="height:15px"></i><span>P1</span></div>
       <div><b>86</b><i style="height:63px"></i><span>P2</span></div>
       <div><b>103</b><i style="height:75px"></i><span>P3</span></div>
@@ -628,8 +632,9 @@ sudo ./deploy/install.sh --install-deps</pre>
       <div><b>145</b><i style="height:105px"></i><span>P7</span></div>
       <div><b>198</b><i style="height:144px"></i><span>P8</span></div>
       <div><b>219</b><i style="height:159px"></i><span>P9</span></div>
+      <div><b>279</b><i style="height:203px"></i><span>P10</span></div>
     </div>
-    <figcaption>Unit and integration tests passing at the end of each phase. Browser checks came on top: 25 in Phase 4, 27 more in Phase 5 (scripted Edge, run by hand), deploy checks through Docker and install.sh in Phases 6 to 8, and 11 Playwright tests that CI runs since Phase 8. Phase 7 changed no app code, so the count stayed at 145; Phase 8 added 53 (20 for the review fixes, 33 for part 2); Phase 9 added 21, plus 2 Playwright tests.</figcaption>
+    <figcaption>Unit and integration tests passing at the end of each phase. Browser checks came on top: 25 in Phase 4, 27 more in Phase 5 (scripted Edge, run by hand), deploy checks through Docker and install.sh in Phases 6 to 8, and 11 Playwright tests that CI runs since Phase 8. Phase 7 changed no app code, so the count stayed at 145; Phase 8 added 53 (20 for the review fixes, 33 for part 2); Phase 9 added 21, plus 2 Playwright tests; Phase 10 added 60, plus 5 Playwright tests.</figcaption>
   </figure>
 
   <ol class="phases">
@@ -921,6 +926,33 @@ sudo ./deploy/install.sh --install-deps</pre>
         </ul></div>
       </div>
     </li>
+
+    <li id="phase-10">
+      <div class="ph-head"><span class="ph-num">Phase 10</span><h3>The built-in agent: modes, approvals, undo and spending caps</h3><span class="ph-meta">279 tests · 60 new · 18 browser tests</span></div>
+      <p class="ph-goal">Goal: Claude working in the workspace from a panel in the IDE, through the Phase 9 tool registry, with the safety the review asked for before any command runs on its own: modes and rules as guardrails, approvals, undo for every file change, hard spending caps and a Stop that works. Chosen with the owner: a basic panel now (the richer UI is Phase 11), and a short live test against the real API.</p>
+      <div class="ph-grid">
+        <div><h4>Built</h4><ul>
+          <li><b>Agent loop</b> (<code>src/agent/</code>): streaming Messages API through <code>@anthropic-ai/sdk</code> 1.14, Claude Opus 5.5 at <code>medium</code> effort by default. Each tool call goes straight to <code>ToolRegistry.call</code>, audited with the session as the actor.</li>
+          <li><b>Modes and rules:</b> Plan (read only), Manual (asks for every change, command and IDE action), Auto-edit (asks for commands), Auto (opt-in). Rules <code>allow</code>, <code>ask</code> or <code>deny</code> with patterns like <code>run_command(git status*)</code>.</li>
+          <li><b>Undo:</b> before each file change, the text of what it touches is saved by hash in <code>DATA_DIR/agent</code>; restoring goes back through the file routes and reports files changed since.</li>
+          <li><b>Caps:</b> requests, tokens and dollars per run, dollars per day; costs estimated from list prices.</li>
+          <li><b>Sessions:</b> append-only JSONL, one per conversation; events to the browser over SSE, resumable with <code>Last-Event-ID</code>.</li>
+          <li><b>Panel</b> (activity bar ✦, phone bottom bar): transcript with progress notes, tool rows, approval cards with old and new text, Undo, Stop, mode selector, cost line. <b>Settings → Agent</b> for model, effort, Auto, caps and rules.</li>
+        </ul></div>
+        <div><h4>Why this way</h4><ul>
+          <li><b>Own loop, not the SDK's tool runner:</b> approvals, a cap check before every request, saving each turn, Stop, and the Phase 12 providers all need control between turns. A small provider interface also makes a scripted fake model trivial for tests.</li>
+          <li><b>Never edit history:</b> Claude's thinking is bound to the exact conversation before it. The system prompt and the 13 tools are the same in every request; a mode change is appended as a mid-conversation system message, not edited into the prompt. This also keeps the prompt cache warm.</li>
+          <li><b>Rules are guardrails:</b> allow rules never match a command that chains, pipes, redirects or substitutes; deny rules are checked against each part. Changes that cannot be undone (binary files, big folders) always ask, even in Auto mode.</li>
+          <li><b>Output over SSE from the server:</b> the browser's WebSocket belongs to the workspace host, which runs as the terminal user; the conversation and the approvals stay on the server's side.</li>
+          <li><b>Stop really stops:</b> it aborts the model request, answers pending approvals, and ends a running command through <code>POST /api/exec/cancel</code>.</li>
+        </ul></div>
+        <div><h4>Verified</h4><ul>
+          <li>Vitest with a scripted model, in both modes: modes, approvals, deny rules on chained commands, the request and dollar caps, undo for edits, moves, new and deleted folders with conflict detection, Stop during a request, an approval and a command, SSE replay, and repair after a restart mid-run. Requests are checked to extend each other byte for byte.</li>
+          <li>Playwright with a scripted model: answer with progress, approve then Undo, deny a command, Stop, Plan mode, the phone layout.</li>
+          <li>Live stack: <code>check</code> passes, agent data is not visible to terminals, and a real request reached Anthropic with the stored key. The full live run (question, approved edit with Undo, denied command, an Opus run) waits for API credits on the account: Anthropic answered "credit balance too low", which led to a plain-language message in the panel.</li>
+        </ul></div>
+      </div>
+    </li>
   </ol>
 </section>
 
@@ -1123,7 +1155,7 @@ sudo ./deploy/install.sh --install-deps</pre>
 <!-- 07 -->
 <section id="api">
   <h2><span class="num">10</span>REST API</h2>
-  <p>Everything is under <code>/api</code>. The server answers <code>health</code>, <code>auth/*</code>, <code>secrets</code>, <code>tokens</code> and <code>audit</code> itself, and <code>/mcp</code> outside <code>/api</code>; in split mode it proxies every other route to the workspace host after the checks. Every request that changes something is written to the audit log. All routes need a session except <code>health</code> and <code>login</code>. Mutating requests also need <code>X-Requested-With: mindxyz</code> and a same-origin <code>Origin</code>. Error bodies are <code>{error}</code>; errno codes map to statuses (ENOENT → 404, EEXIST → 409).</p>
+  <p>Everything is under <code>/api</code>. The server answers <code>health</code>, <code>auth/*</code>, <code>secrets</code>, <code>tokens</code>, <code>audit</code> and <code>agent/*</code> itself, and <code>/mcp</code> outside <code>/api</code>; in split mode it proxies every other route to the workspace host after the checks. Every request that changes something is written to the audit log. All routes need a session except <code>health</code> and <code>login</code>. Mutating requests also need <code>X-Requested-With: mindxyz</code> and a same-origin <code>Origin</code>. Error bodies are <code>{error}</code>; errno codes map to statuses (ENOENT → 404, EEXIST → 409).</p>
   <div class="table-wrap">
     <table>
       <thead><tr><th>Method</th><th>Route</th><th>Does</th><th>Notable responses</th></tr></thead>
@@ -1154,6 +1186,15 @@ sudo ./deploy/install.sh --install-deps</pre>
         <tr><td>GET · POST</td><td class="mono">/api/tokens</td><td>List access tokens; create one {name, scopes, expiresInDays}: the token is returned once</td><td>400 · 409 at 50 tokens</td></tr>
         <tr><td>DELETE</td><td class="mono">/api/tokens/:id</td><td>Revoke a token; its next request fails</td><td>404</td></tr>
         <tr><td>POST</td><td class="mono">/mcp</td><td>MCP over Streamable HTTP, stateless. <code>Authorization: Bearer mxt_…</code> only; tools filtered by the token's scopes</td><td>401 · 403 foreign Origin · 429 · 405 for GET/DELETE</td></tr>
+        <tr><td>POST</td><td class="mono">/api/exec/cancel</td><td>Stop a command started with a <code>runId</code> (the agent's Stop)</td><td>200 {stopped}</td></tr>
+        <tr><td>GET · PUT</td><td class="mono">/api/agent/status · /api/agent/settings</td><td>Whether a key is stored, today's spend; model, effort, default mode, Auto opt-in, caps and rules</td><td>400</td></tr>
+        <tr><td>GET · POST</td><td class="mono">/api/agent/sessions</td><td>List sessions; start one {title?, mode?}</td><td>409 at 200 sessions</td></tr>
+        <tr><td>GET · PATCH · DELETE</td><td class="mono">/api/agent/sessions/:id</td><td>Events and pending approvals; rename; delete with its undo history</td><td>404 · 409 while running</td></tr>
+        <tr><td>POST</td><td class="mono">/api/agent/sessions/:id/messages</td><td>Start a run {text}</td><td>202 · 409 running · 412 no key · 429 caps or 2 runs</td></tr>
+        <tr><td>POST</td><td class="mono">…/:id/mode · …/:id/stop</td><td>Change mode (told to the model); stop the run, its approvals and its command</td><td>403 Auto not allowed</td></tr>
+        <tr><td>POST</td><td class="mono">…/:id/approvals/:callId</td><td>{decision: allow | deny, always?, reason?}</td><td>404 nothing waiting</td></tr>
+        <tr><td>GET</td><td class="mono">…/:id/events</td><td>Server-sent events: saved events after <code>Last-Event-ID</code>, then live ones (text and notes as they stream)</td><td>401 · 403 foreign Origin</td></tr>
+        <tr><td>GET · POST</td><td class="mono">/api/agent/snapshots · …/:id/restore</td><td>Undo snapshots; restore {force?}</td><td>200 {restored, conflicts}</td></tr>
         <tr><td>GET</td><td class="mono">/mindxyz-mcp.cjs</td><td>The stdio bridge for local-only MCP clients (public, no secrets)</td><td>404 if not built</td></tr>
         <tr><td>GET</td><td class="mono">/ws</td><td>WebSocket upgrade (session + Origin)</td><td>401 · 403</td></tr>
       </tbody>
@@ -1187,7 +1228,12 @@ sudo ./deploy/install.sh --install-deps</pre>
         <tr><td>AI client doing more than allowed</td><td>Access tokens carry scopes (read, edit, run commands, show in IDE); <code>tools/list</code> shows only allowed tools and every call is checked again. Tokens expire (90 days by default), are stored as SHA-256 hashes (mode 600), work only at <code>/mcp</code>, and stop working at once when revoked</td><td class="mono">auth/tokens.ts · tools/registry.ts</td></tr>
         <tr><td>A web page driving <code>/mcp</code> (DNS rebinding)</td><td>Requests with a foreign <code>Origin</code> are refused; cookies are not accepted at <code>/mcp</code>; failed token checks are limited per IP</td><td class="mono">mcp/endpoint.ts</td></tr>
         <tr><td>An AI client overwriting the user's work</td><td><code>write_file</code> needs the etag of what the model read; <code>edit_file</code> writes against the version it read. A save in between becomes a conflict error, and open editors show the change or the conflict banner</td><td class="mono">tools/fsTools.ts</td></tr>
-        <tr><td>Agent command rules taken for security</td><td>Allow and deny rules for the coming agent are documented as guardrails only: matching command text is easy to get around. The boundaries are the separate terminal user, approvals, edit snapshots and limits</td><td class="mono">README</td></tr>
+        <tr><td>Agent command rules taken for security</td><td>Rules are guardrails only, and say so in Settings and the README. Allow rules never match chained, piped, redirected or substituted commands; deny and ask rules are checked against each part. The boundaries are the separate terminal user, approvals, undo, caps and Stop</td><td class="mono">agent/policy.ts</td></tr>
+        <tr><td>Agent changing things without asking</td><td>Manual by default; Auto needs an opt-in in Settings. Changes that cannot be undone (binary files, folders over 2000 files or 50 MB) always ask. Every call is audited with the session as actor</td><td class="mono">agent/service.ts</td></tr>
+        <tr><td>Agent edits lost or unwanted</td><td>Text of every file it changes is saved first (by hash, mode 600) and can be restored; a file edited by the user since is reported, not overwritten</td><td class="mono">agent/snapshots.ts</td></tr>
+        <tr><td>Runaway agent cost or loops</td><td>Hard caps per run (requests, tokens, dollars) and per day, checked before every request; Stop aborts the request, approvals and commands</td><td class="mono">agent/service.ts</td></tr>
+        <tr><td>Conversation or key exposed to terminals</td><td>The agent runs in the server; sessions and settings live in <code>DATA_DIR/agent</code> (mode 600), output streams over the server's own SSE route, never through the workspace host</td><td class="mono">agent/routes.ts</td></tr>
+        <tr><td>Prompt injection from files or command output</td><td>The system prompt says tool output is data; approvals stay on for commands in Manual and Auto-edit. Not a guarantee: the README says to keep commands on approval unless everything the agent reads is trusted</td><td class="mono">agent/prompt.ts</td></tr>
         <tr><td>rg flag injection</td><td>The query is passed with <code>-e</code>, after the options</td><td class="mono">search/routes.ts</td></tr>
         <tr><td>Private data in the browser cache</td><td>The service worker never handles <code>/api</code> or <code>/ws</code>; only hashed assets are long-cached</td><td class="mono">pwa/sw.js · app.ts</td></tr>
         <tr><td>Misconfigured production</td><td>Refuses to start without <code>SESSION_SECRET</code> (≥32 characters) and <code>AUTH_PASSWORD_HASH</code></td><td class="mono">config.ts</td></tr>
@@ -1228,7 +1274,7 @@ sudo ./deploy/install.sh --install-deps</pre>
 <section id="tests">
   <h2><span class="num">13</span>Test cases</h2>
   <p>There are four kinds of checks. <strong>Unit</strong> tests check one function on its own. <strong>Integration</strong> tests start real Fastify instances, PTYs and WebSockets and talk to them; both run with <code>pnpm test</code>. <strong>Browser</strong> tests: since Phase 8, Playwright (<code>e2e/</code>, run by CI) against a build with a separate workspace host; before that, scripted headless Edge over the DevTools protocol against the dev server and a production build on port 3100. <strong>Deploy</strong> checks run the built Docker stack through Caddy at <code>https://localhost</code>, <code>install.sh</code> without root into a temporary prefix, and (Phases 7 and 8) <code>scripts/docker-local.sh</code> against the long-running local stack.</p>
-  <p>Status is from the last runs on 2026-11-05 (Edge checks), 2026-11-26 (Phase 8 part 1 deploy checks) and 2026-11-27 (unit, integration, Playwright, live stack). The 219 count includes a table-driven language test that runs one case per file name. Phase 9 added 21: the token store, and the MCP endpoint through the SDK client in both modes, plus the stdio bridge. Phase 8 added 53 tests: "R…" marks those that cover a review finding, the "Split mode" group runs a real workspace host behind a unix socket, and the exec, keys and audit groups run in both modes.</p>
+  <p>Status is from the last runs on 2026-11-05 (Edge checks), 2026-11-26 (Phase 8 part 1 deploy checks) and 2026-11-27 (unit, integration, Playwright, live stack). The 279 count includes a table-driven language test that runs one case per file name. Phase 10 added 60: the agent's policy tables, its error messages, and the agent run end to end with a scripted model in both modes. Phase 9 added 21: the token store, and the MCP endpoint through the SDK client in both modes, plus the stdio bridge. Phase 8 added 53 tests: "R…" marks those that cover a review finding, the "Split mode" group runs a real workspace host behind a unix socket, and the exec, keys and audit groups run in both modes.</p>
   <div class="controls">
     <label class="mono" for="test-filter">Filter</label>
     <input id="test-filter" type="search" placeholder="e.g. etag, symlink, terminal, offline">
@@ -1269,18 +1315,22 @@ sudo ./deploy/install.sh --install-deps</pre>
         <li>Development mode runs everything in one process, where terminals can read the server's secrets.</li>
         <li>The audit log records HTTP changes and tool calls; keystrokes typed into terminals are not recorded.</li>
         <li>MCP uses access tokens only: claude.ai custom connectors, which need OAuth, cannot connect yet.</li>
+        <li>The agent's full live run against Claude waits for API credits on the account; everything else about it is tested with a scripted model.</li>
+        <li>The agent panel shows replies as plain text (no Markdown) and edits as old and new text, not a diff; no compaction yet, so very long sessions will hit the context limit.</li>
+        <li>Commands the agent runs cannot be undone; only file changes made through its tools can.</li>
         <li>Ubuntu's <code>docker.io</code> package lacks <code>buildx</code>. <code>docker-local.sh</code> falls back to the legacy builder by itself; a plain <code>docker compose build</code> needs <code>docker-buildx</code> installed.</li>
         <li>The local stack edits the real <code>~/projects</code> folder. That is intended, but a destructive command in its terminal is destructive for real.</li>
       </ul>
     </div>
     <div class="card">
-      <h3>Phases 6 to 9 <span class="pill pass">done</span></h3>
+      <h3>Phases 6 to 10 <span class="pill pass">done</span></h3>
       <ul class="tight">
         <li>Phase 6: Docker image, Compose with Caddy, systemd unit and <code>install.sh</code>, host proxy examples, README deploy and security notes.</li>
         <li>Phase 7: <code>scripts/docker-local.sh</code> runs that same stack at <code>https://localhost</code>, with the workspace on <code>~/projects</code>.</li>
         <li>Phase 8: every review finding (R1–R8, plus E1–E3) fixed and verified; the server and the workspace host now run apart. Then the agent groundwork: diff view, command runner, key store, audit log, CI and Playwright.</li>
         <li>Phase 9: MCP server at <code>/mcp</code> with a 13-tool registry, scoped and revocable access tokens, a stdio bridge, and tool calls in the audit log.</li>
-        <li>Details, reasons and test findings for every phase are in <a href="#history">Phases 1–9</a>.</li>
+        <li>Phase 10: the built-in agent: Claude through the key store, calling the same registry, with modes, rules, approvals, undo, caps and Stop, in a panel on desktop and phone.</li>
+        <li>Details, reasons and test findings for every phase are in <a href="#history">Phases 1–10</a>.</li>
       </ul>
     </div>
     <div class="card">
@@ -1288,8 +1338,9 @@ sudo ./deploy/install.sh --install-deps</pre>
       <ul class="tight">
         <li>Run the real systemd install once as root and repeat the isolation check there.</li>
         <li>Test on a real phone; virtualize the file tree.</li>
-        <li>Phase 10: the built-in agent loop (Claude, through the API key store) calling the same tool registry, with modes, approvals, edit snapshots and spending limits.</li>
-        <li>Phases 11–12: the agent panel with approvals and diffs, then long sessions and more model providers. OAuth for claude.ai connectors when wanted.</li>
+        <li>Add API credits and run the agent's live test (a question, an approved edit with Undo, a denied command, an Opus run).</li>
+        <li>Phase 11: the agent UI: diffs in approvals, Markdown replies, a model picker in the panel, a polished phone layout.</li>
+        <li>Phase 12: compaction for long sessions, a cost meter, an Undo history view, Gemini and OpenAI-compatible providers. OAuth for claude.ai connectors when wanted.</li>
         <li>A containers panel (list, start/stop, logs, shell into a container).</li>
         <li>Open VSX support, from declarative themes and grammars up to language servers.</li>
       </ul>
@@ -1473,6 +1524,47 @@ sudo ./deploy/install.sh --install-deps</pre>
       ['MCP', 'Managing tokens needs a browser session and the CSRF header (' + mode + ')', I, S + 'mcp.test.ts'],
     ]),
     ['MCP', 'Stdio bridge: a stdio client lists and calls tools', I, S + 'mcp.test.ts'],
+    // Phase 10: the agent
+    ...[
+      'Mode defaults: Plan, Manual, Auto-edit and Auto for each kind of tool',
+      'Plan mode refusals explain themselves to the model',
+      'Deny wins over everything, also in Auto mode',
+      'Allow rules let a matching command run in Manual mode',
+      'Allow rules never match chained, piped, redirected or substituted commands',
+      'Deny rules are checked against each part of a chained command',
+      'Ask beats allow; paths are normalized (./, .., //) before matching',
+      'A move needs both ends allowed; either end can be denied',
+      '* as the tool matches every tool',
+      'Path globs: * stays in one folder, ** crosses folders; \\ escapes',
+      'Command globs: * matches anything',
+      'Workspace paths normalized for rules',
+      '"Approve always" rules match exactly the approved path or command',
+      '"Approve always" is not offered for chained commands or moves',
+    ].map((c) => ['Agent policy', c, U, S + 'agent-policy.test.ts']),
+    ['Agent', 'API errors show the API\'s sentence; no credits said plainly; retries and Stop told apart', U, S + 'agent-anthropic.test.ts'],
+    ...['one process', 'split mode'].flatMap((mode) => [
+      ['Agent', 'Needs a key; answers with read tools; all 13 tools, fixed system prompt, history only appended (' + mode + ')', I, S + 'agent.test.ts'],
+      ['Agent', 'Plan mode refuses changes and the file stays as it was (' + mode + ')', I, S + 'agent.test.ts'],
+      ['Agent', 'Manual asks; approve runs it, Undo takes it back, deny tells the model why (' + mode + ')', I, S + 'agent.test.ts'],
+      ['Agent', 'Auto-edit edits alone, asks for commands; "Approve always" adds a rule (' + mode + ')', I, S + 'agent.test.ts'],
+      ['Agent', 'Deny rules hold in Auto mode for each part of a chained command (' + mode + ')', I, S + 'agent.test.ts'],
+      ['Agent', 'Auto mode needs to be allowed in settings (' + mode + ')', I, S + 'agent.test.ts'],
+      ['Agent', 'A mode change reaches the model as a system message, history unchanged (' + mode + ')', I, S + 'agent.test.ts'],
+      ['Agent', 'The request cap stops a model that never finishes (' + mode + ')', I, S + 'agent.test.ts'],
+      ['Agent', 'Dollar caps stop runs, per run and per day (' + mode + ')', I, S + 'agent.test.ts'],
+      ['Agent', 'A tool call cut off at max_tokens is never run (' + mode + ')', I, S + 'agent.test.ts'],
+      ['Agent', 'A refusal ends the run (' + mode + ')', I, S + 'agent.test.ts'],
+      ['Agent', 'A dropped connection is retried; an API error ends the run with its message (' + mode + ')', I, S + 'agent.test.ts'],
+      ['Agent', 'Stop during an approval leaves a valid history; the next run works (' + mode + ')', I, S + 'agent.test.ts'],
+      ['Agent', 'Stop ends a model request and a running command (' + mode + ')', I, S + 'agent.test.ts'],
+      ['Agent', 'Undo for edits, moves, new folders and deleted folders; later user edits are conflicts (' + mode + ')', I, S + 'agent.test.ts'],
+      ['Agent', 'Binary files cannot be undone, so changing them always asks (' + mode + ')', I, S + 'agent.test.ts'],
+      ['Agent', 'Tool calls audited as the agent; session and settings files mode 600 (' + mode + ')', I, S + 'agent.test.ts'],
+      ['Agent', 'SSE stream, resume after Last-Event-ID; foreign origins and no session refused (' + mode + ')', I, S + 'agent.test.ts'],
+      ['Agent', 'Rename and delete a session (' + mode + ')', I, S + 'agent.test.ts'],
+    ]),
+    ['Agent', 'The agent API is not served by the workspace host', I, S + 'agent.test.ts'],
+    ['Agent', 'A restart mid-run answers open tool calls and closes the run; a cut-off last line is skipped', I, S + 'agent.test.ts'],
     ['Transfer', 'Uploads into a folder; skips existing names unless overwrite=1', I, S + 'tasks-git-transfer.test.ts'],
     ['Transfer', 'Strips folder parts from uploaded file names', I, S + 'tasks-git-transfer.test.ts'],
     ['Transfer', 'Refuses uploads outside the workspace or without the CSRF header', I, S + 'tasks-git-transfer.test.ts'],
@@ -1543,6 +1635,11 @@ sudo ./deploy/install.sh --install-deps</pre>
       'Phone (Pixel 7): one view at a time with a bottom bar',
       'AI client token: created in Settings, shown once, limited to its scope, refused after Revoke',
       'An AI client points the open IDE at a file',
+      'Agent (scripted model): answers from the workspace, with progress notes and tool calls',
+      'Agent: an edit waits for approval, and Undo puts the file back',
+      'Agent: a denied command is not run, and Stop ends a run',
+      'Agent: in Plan mode it cannot change files',
+      'Phone (Pixel 7): the agent is one of the views',
     ].map((c) => ['Playwright', c, B, 'e2e/ide.spec.ts']),
     // Browser: Phase 4 (dev server, desktop then phone)
     ...[
@@ -1636,6 +1733,13 @@ sudo ./deploy/install.sh --install-deps</pre>
       'Bridge downloaded from the server works over HTTPS', 'Revoked tokens get 401; a foreign Origin gets 403',
       'tokens.json is mode 600 and not visible from the workspace container',
     ].map((c) => ['Phase 9 live', c, 'deploy', 'p9-live.mjs']),
+    // Deploy: Phase 10 against the live stack
+    ...[
+      'check passes after the upgrade; agent data not visible from the workspace container',
+      'Agent API needs a session (401 without)',
+      'A real request reaches Anthropic with the stored key (key accepted)',
+      'An account without credits gets a plain message, not raw JSON',
+    ].map((c) => ['Phase 10 live', c, 'deploy', 'p10-live.mjs']),
   ];
 
   const prefix = { unit: 'U', integration: 'I', browser: 'B', deploy: 'D' };
