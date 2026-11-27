@@ -79,14 +79,20 @@ export interface CreateTokenResponse {
 
 // ---------------------------------------------------------------- audit
 
-/** Who made a change: someone in the browser, or an AI client with an access token. */
-export type AuditActor = { kind: 'browser' } | { kind: 'token'; id: string; name: string };
+/**
+ * Who made a change: someone in the browser, an AI client with an access token, or the built-in
+ * agent (id is its session).
+ */
+export type AuditActor =
+  | { kind: 'browser' }
+  | { kind: 'token'; id: string; name: string }
+  | { kind: 'agent'; id: string; name: string };
 
 /** One line of the audit log: a change made through the IDE (not reads), or a tool call. */
 export interface AuditEntry {
   ts: string;
   ip: string;
-  /** HTTP method, or TOOL for a tool call (path is then mcp/<tool name>). */
+  /** HTTP method, or TOOL for a tool call (path is then tool/<tool name>). */
   method: string;
   /** URL path, without the query string. */
   path: string;

@@ -2,3 +2,4 @@ export * from './protocol';
 export * from './fs-types';
 export * from './features';
 export * from './admin';
+export * from './agent';

@@ -4,6 +4,7 @@ import { api } from '../api/endpoints';
 import { resetSettings, updateSettings, useSettings, type Settings } from '../settings';
 import { setState, useStore } from '../store';
 import { registerOverlay } from '../ui/overlays';
+import { AgentSection } from './AgentSection';
 import { McpSection } from './McpSection';
 import { ActivitySection, SecretsSection } from './ServerSections';
 
@@ -156,6 +157,7 @@ export function SettingsDialog() {
         </p>
         <SignOutOthers />
         <SecretsSection />
+        <AgentSection />
         <McpSection />
         <ActivitySection />
         <div className="dialog-actions">

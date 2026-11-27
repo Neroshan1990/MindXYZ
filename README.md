@@ -2,7 +2,7 @@
 
 Self-hosted web IDE for a remote server: file explorer, CodeMirror editor and real terminals in the browser, usable on desktop and mobile.
 
-> **Status:** phases 1–9 built. Files, editor and terminals, plus search, quick open, task running, upload/download, git status and diffs, settings, an installable mobile-friendly app (PWA), and deployment with Docker Compose or systemd. Phase 8 added the groundwork for an AI agent: terminals separated from the server's secrets, a command runner with exit codes, a server-side key store and an audit log. Phase 9 made it an MCP server, so AI clients such as Claude Code can work in the workspace with scoped, revocable tokens. The built-in agent (phases 10–12) is next.
+> **Status:** phases 1–10 built. Files, editor and terminals, plus search, quick open, task running, upload/download, git status and diffs, settings, an installable mobile-friendly app (PWA), and deployment with Docker Compose or systemd. Phase 8 added the groundwork for an AI agent: terminals separated from the server's secrets, a command runner with exit codes, a server-side key store and an audit log. Phase 9 made it an MCP server, so AI clients such as Claude Code can work in the workspace with scoped, revocable tokens. Phase 10 added the built-in agent: Claude working in the workspace from a panel in the IDE, with modes, approvals, undo and spending limits. A richer agent UI (phase 11) and long sessions and other model providers (phase 12) are next.
 
 ## Requirements
 
@@ -158,11 +158,11 @@ NODE_ENV=production SESSION_SECRET="$(openssl rand -base64 48)" AUTH_PASSWORD_HA
 - **Tasks (Ctrl+Shift+B):** detected from package.json scripts (using pnpm, yarn, bun or npm based on the lockfile), Makefile targets, Gradle (`./gradlew` if present), Maven, Cargo, Go, Python (uv, poetry or pip), Docker Compose and CMake, in the root and folders up to two levels deep. Picking one runs it in a new terminal in the right folder. Typing any other text runs it as a command.
 - **Upload / download:** upload with the explorer button or menu, or drag files onto a folder. Existing files are only replaced after confirmation. Files download as-is and folders as `.tar.gz`. Images open as a preview; SVGs are served with a sandbox CSP so they cannot run scripts.
 - **Git:** the top bar shows the branch, and the explorer marks files as modified, added, untracked, deleted, renamed or conflicted, with a dot on folders that contain changes. A workspace that is a folder of projects (like `~/projects`) gets the same for each top-level folder that is a repository. Status refreshes on file changes and every 15 seconds, so commits made in the terminal show up. The **±** button in the editor toolbar, or _Compare with last commit_ in a changed file's menu, shows the editor's text against the last commit, unsaved edits included.
-- **Command runner (`POST /api/exec`):** runs one command to completion for tools and, later, the agent: `{ "command": "pnpm test", "cwd": "app", "timeoutSec": 120 }` returns the exit code and the output without color codes, keeping the start and end of long output. The command runs in a terminal tab everyone sees (titled `▶ command`), as the terminal user; closing that tab stops it.
+- **Command runner (`POST /api/exec`):** runs one command to completion for tools and the agent: `{ "command": "pnpm test", "cwd": "app", "timeoutSec": 120 }` returns the exit code and the output without color codes, keeping the start and end of long output. The command runs in a terminal tab everyone sees (titled `▶ command`), as the terminal user; closing that tab stops it.
 - **Settings (Ctrl+,):** theme (system, light or dark), editor and terminal font sizes, tab size, word wrap and hidden files, stored per browser. Also on the server:
-  - **API keys** (for model providers once the agent arrives): stored in `DATA_DIR/secrets.json` (mode 600), out of the terminal user's reach in the deploy setups. The browser can add, replace and remove them but only ever sees the name and last four characters.
+  - **API keys** (the agent uses `ANTHROPIC_API_KEY`): stored in `DATA_DIR/secrets.json` (mode 600), out of the terminal user's reach in the deploy setups. The browser can add, replace and remove them but only ever sees the name and last four characters.
   - **Recent activity:** the audit log, `DATA_DIR/audit.jsonl` (mode 600, rotated at 10 MB). Every change made through the IDE is recorded, failed ones too: saves, renames, deletes, uploads, commands run, key changes and logins, with what was changed (paths, the command) but never file contents, key values or passwords. Reads are not logged. In the deploy setups it is written by the server, so terminals cannot alter it. Keystrokes typed into terminals are not recorded.
-- **Phones and tablets:** under 768px wide the IDE shows one view at a time (Files, Editor, Terminal, Search) with a bottom bar. Long-press opens context menus. The phone's Back button closes the open dialog, menu or palette first, then returns to the previous view, then leaves the app. In a terminal, swipe to scroll; _Select_ on the key bar shows the output as plain text you can select and copy (touch browsers cannot select inside the terminal itself).
+- **Phones and tablets:** under 768px wide the IDE shows one view at a time (Files, Editor, Terminal, Search, Agent) with a bottom bar. Long-press opens context menus. The phone's Back button closes the open dialog, menu or palette first, then returns to the previous view, then leaves the app. In a terminal, swipe to scroll; _Select_ on the key bar shows the output as plain text you can select and copy (touch browsers cannot select inside the terminal itself).
 - **Install as an app (PWA):** over HTTPS (or on `localhost`), use the browser's _Install app_ or _Add to Home Screen_. A service worker caches the app shell only: HTML, JS, CSS and icons. API responses, file contents and terminal traffic never touch the cache. Page loads try the network first (for 4 seconds) and fall back to the cached shell, which then shows "Can't reach the server" with a retry button. After a deploy, open pages offer a _Reload_ instead of reloading on their own, so unsaved edits are not lost.
 - **Caching:** files under `/assets/` have content hashes in their names and are cached for a year. `index.html`, `sw.js` and the manifest are always revalidated. Library code (React, CodeMirror, xterm) is in separate chunks that stay cached across app updates, and each editor language loads only when needed.
 
@@ -203,13 +203,35 @@ Claude Desktop and other clients that only start local programs use the bridge, 
 - **"Run commands" equals shell access** as the terminal user. Give it only to clients you would give a terminal.
 - **Not yet supported:** OAuth, which claude.ai custom connectors need, is a later phase.
 
+## The agent
+
+The **Agent** panel (✦ in the activity bar, or _Agent_ in the phone's bottom bar) is Claude working in your workspace. It runs on the server, with the same 13 tools as MCP clients, and keeps going if you close the browser. Your API key is never sent to the browser.
+
+1. **Setup:** add `ANTHROPIC_API_KEY` in Settings → API keys. Model, effort, limits and rules are in Settings → Agent. The defaults are Claude Opus 5.5, `medium` effort and Manual mode.
+2. **Use:** write a message and send it (Ctrl+Enter). You see its progress notes, each tool call and the reply as they arrive. **Stop** ends the run at any point, a command it started included.
+
+| Mode      | Reads and searches | File changes, Show in IDE | Commands      |
+| --------- | ------------------ | ------------------------- | ------------- |
+| Plan      | runs               | refused                   | refused       |
+| Manual    | runs               | asks you                  | asks you      |
+| Auto-edit | runs               | runs                      | asks you      |
+| Auto      | runs               | runs                      | runs (opt-in) |
+
+- **Approvals:** a call that asks shows what it will do, with the old and new text for edits, and whether it can be undone. You choose **Approve**, **Approve always** (adds an allow rule for exactly that path or command) or **Deny**. The model is told about a denial and continues without it. Auto mode has to be turned on in Settings → Agent first.
+- **Undo:** before each file change, the files it touches are saved on the server (`DATA_DIR/agent`). **Undo** on the change puts them back. If you edited a file after the agent did, Undo says so and leaves it alone unless you confirm. Binary files, files over 5 MB and folders over 2000 files or 50 MB can't be saved, so changing them always asks, even in Auto mode. **Commands can't be undone.**
+- **Rules** (Settings → Agent): `allow`, `ask` or `deny` plus a pattern such as `run_command(git status*)`, `write_file(docs/**)` or `delete`. Deny beats ask, ask beats allow, and allow beats the mode. Allow rules never match commands that chain, pipe, redirect or substitute (`;`, `&&`, `|`, `>`, `$(…)`); deny and ask rules are checked against each part of them. Rules are guardrails, not security (see below).
+- **Limits:** per run (one message, until the agent stops): 40 model requests, 4M tokens and $2. Per day across all sessions: $10. A run that reaches a limit stops and says which one. Costs are estimates from list prices (Opus 5.5: $4 / $20 per million input / output tokens, $0.20 for cached input), shown under the message box. The Anthropic console has the real bill.
+- **Sessions:** each is an append-only file, `DATA_DIR/agent/sessions/<id>.jsonl` (mode 600), holding what was sent to the model and what the panel shows. If MindXYZ restarts during a run, the run is marked interrupted and the session can continue.
+- **How it calls Claude:** streaming Messages API with adaptive thinking (its progress notes are shown, its reasoning is not), prompt caching, and server-side fallback when a safety classifier declines. The system prompt and tool list never change during a session, and history is only ever appended to. Mode changes reach the model as system messages.
+
 ## Layout
 
 Architecture, flow diagrams, protocol, security model and the test inventory: [docs/architecture.html](docs/architecture.html).
 
 ```
 packages/shared   WebSocket protocol and API request schemas (zod), shared types
-packages/server   Fastify server (auth, proxy, tokens, tool registry, /mcp) and workspace host (fs,
+packages/server   Fastify server (auth, proxy, tokens, tool registry, /mcp, the agent in src/agent)
+                  and workspace host (fs,
                   search, git, WebSocket hub, directory watcher, PTY manager); dist/index.js,
                   dist/host.js and the MCP stdio bridge dist/mcp-stdio.cjs
 packages/web      Vite + React client (explorer, editor, terminals, mobile layout)
@@ -224,10 +246,11 @@ packages/web      Vite + React client (explorer, editor, terminals, mobile layou
 - **Put another lock in front if it is reachable from the internet:** a VPN such as Tailscale or WireGuard, or an identity proxy such as Cloudflare Access, adds a second factor before anyone sees the login page. Login attempts are limited to 5 per minute per IP; behind a proxy, keep `TRUST_PROXY` at its default so clients cannot fake their address.
 - **Docker socket:** do not mount `/var/run/docker.sock` into the container. It would give every terminal root on the host.
 
-### Safety model for AI clients and the coming agent
+### Safety model for AI clients and the agent
 
-MCP clients (phase 9) and the built-in agent (phases 10–12) read files, edit them and run commands through one tool registry, which uses the same routes as the browser. Token scopes decide which tools a client gets at all. What actually limits what it can do, and what does not:
+MCP clients and the built-in agent read files, edit them and run commands through one tool registry, which uses the same routes as the browser. Token scopes decide which tools a client gets at all; the agent's mode and rules decide which of its calls run, ask or are refused. What actually limits what they can do, and what does not:
 
-- **Real boundaries:** the agent's commands run as the terminal user, in the workspace host, which cannot read the server's secrets, the stored API keys or the audit log (deploy setups only). Every change it makes goes through the file routes (etag-checked, announced to open editors) or the command runner (visible as a terminal tab, stoppable), and lands in the audit log.
-- **Not boundaries:** allow and deny rules for commands (for example "never `git push`") will be **guardrails** against mistakes, not security. Matching command text is easy to get around: `sh -c`, aliases, scripts, `git -C . push`, or a program that does the same thing. Treat any mode that runs commands without asking as running arbitrary code as the terminal user.
-- **What to rely on instead:** approval before commands, snapshots before edits so they can be undone, spending and turn limits, and the stop button. These arrive with the agent.
+- **Real boundaries:** commands run as the terminal user, in the workspace host, which cannot read the server's secrets, the stored API keys, the agent's sessions or the audit log (deploy setups only). Every change goes through the file routes (etag-checked, announced to open editors) or the command runner (visible as a terminal tab, stoppable), and lands in the audit log, with the token's name or the agent's session.
+- **Not boundaries:** allow and deny rules are **guardrails** against mistakes, not security. Matching command text is easy to get around: `sh -c`, aliases, scripts, `git -C . push`, or a program that does the same thing. Treat any mode that runs commands without asking (Auto, or allow rules for commands) as running arbitrary code as the terminal user.
+- **What to rely on instead:** approval before commands (Manual and Auto-edit), undo for file changes, the spending and request limits, and Stop.
+- **Prompt injection:** a file, a command's output or a web page fetched by a command can contain instructions aimed at the model. The agent is told to treat tool output as data, but that is not a guarantee: keep commands on approval unless you trust everything the agent might read.

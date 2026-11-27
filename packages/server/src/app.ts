@@ -4,7 +4,12 @@ import { fileURLToPath } from 'node:url';
 import Fastify, { type FastifyInstance } from 'fastify';
 import helmet from '@fastify/helmet';
 import fastifyStatic from '@fastify/static';
-import type { HealthResponse, HostInfo } from '@mindxyz/shared';
+import { AGENT_KEY_NAME, type HealthResponse, type HostInfo } from '@mindxyz/shared';
+import { AnthropicProvider } from './agent/anthropic';
+import { scriptedProvider } from './agent/fake';
+import type { Provider } from './agent/provider';
+import { registerAgentRoutes } from './agent/routes';
+import { AgentService } from './agent/service';
 import { AuditLog, registerAudit } from './audit';
 import { registerAuth } from './auth';
 import { TokenStore, registerTokenRoutes } from './auth/tokens';
@@ -32,6 +37,8 @@ export function staticCacheControl(webDist: string, filePath: string): string {
 export interface AppOptions {
   /** Login attempts allowed per IP per minute; overrides config.loginRateLimit (tests). */
   loginRateLimit?: number;
+  /** The agent's model client; tests pass a fake. Default: the Anthropic API. */
+  agentProvider?: (apiKey: string) => Provider;
 }
 
 const localInfo = (root: string): HostInfo => ({
@@ -87,11 +94,27 @@ export async function buildApp(config: Config, opts: AppOptions = {}): Promise<F
   // Before the workspace routes and the proxy, so changes made through them are logged.
   const auditLog = new AuditLog(config.dataDir, warn);
   registerAudit(app, auditLog);
-  registerSecretRoutes(app, new SecretStore(config.dataDir, warn), {
-    isolated: socketPath !== null,
-  });
+  const secrets = new SecretStore(config.dataDir, warn);
+  registerSecretRoutes(app, secrets, { isolated: socketPath !== null });
   const tokens = new TokenStore(config.dataDir, warn);
   registerTokenRoutes(app, tokens);
+
+  // One tool registry and one way to the workspace for every AI client: MCP and the agent.
+  const registry = createToolRegistry();
+  const workspace = socketPath ? hostWorkspaceClient(socketPath) : inProcessWorkspaceClient(app);
+
+  // The built-in agent. Its routes are served here, never by the workspace host.
+  const fake = config.agentFakeScript ? scriptedProvider(config.agentFakeScript) : null;
+  const agent = new AgentService({
+    dataDir: config.dataDir,
+    registry,
+    workspace,
+    audit: auditLog,
+    apiKey: () => (fake ? 'fake' : secrets.get(AGENT_KEY_NAME)),
+    provider: opts.agentProvider ?? (fake ? () => fake : (key) => new AnthropicProvider(key)),
+    warn,
+  });
+  registerAgentRoutes(app, agent, { onRevoke: auth.onRevoke });
 
   // Health checks (Docker, install.sh, monitors) poll this often; keep them out of the info log.
   app.get('/api/health', { logLevel: 'warn' }, async (): Promise<HealthResponse> => {
@@ -124,9 +147,9 @@ export async function buildApp(config: Config, opts: AppOptions = {}): Promise<F
 
   // AI clients (MCP), with access tokens. Their tools reach the workspace the way the proxy does.
   await registerMcpEndpoint(app, {
-    registry: createToolRegistry(),
+    registry,
     tokens,
-    workspace: socketPath ? hostWorkspaceClient(socketPath) : inProcessWorkspaceClient(app),
+    workspace,
     audit: auditLog,
     version: pkg.version,
   });

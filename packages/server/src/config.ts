@@ -39,6 +39,9 @@ const EnvSchema = z.object({
   /** Login attempts allowed per IP per minute. */
   LOGIN_RATE_LIMIT: z.coerce.number().int().min(1).max(10_000).default(5),
   LOG_LEVEL: LogLevel.optional(),
+  /** Browser tests only: a JSON script for a fake model instead of the Anthropic API. */
+  MINDXYZ_AGENT_FAKE: z.string().optional(),
+  MINDXYZ_E2E: z.enum(['1']).optional(),
 });
 
 const HostEnvSchema = z.object({
@@ -86,6 +89,8 @@ export interface Config extends WorkspaceConfig {
   dataDir: string | null;
   /** Login attempts allowed per IP per minute. */
   loginRateLimit: number;
+  /** Browser tests: the agent uses a scripted fake model from this file (never in real use). */
+  agentFakeScript: string | null;
 }
 
 export interface HostConfig extends WorkspaceConfig {
@@ -169,6 +174,14 @@ export function loadConfig(
   }
 
   const hostSocket = e.HOST_SOCKET?.trim() || null;
+  const agentFake = e.MINDXYZ_AGENT_FAKE?.trim() || null;
+  if (agentFake && isProd && e.MINDXYZ_E2E !== '1') {
+    throw new ConfigError(
+      'MINDXYZ_AGENT_FAKE is for the browser tests only (set with MINDXYZ_E2E=1).',
+    );
+  }
+  if (agentFake)
+    warn('The agent uses a scripted fake model (MINDXYZ_AGENT_FAKE): browser tests only.');
   return {
     // With a separate host the workspace lives on the host side; this process never opens it.
     ...workspaceConfig(e, hostSocket === null),
@@ -183,6 +196,7 @@ export function loadConfig(
     hostSocket: hostSocket ? path.resolve(hostSocket) : null,
     dataDir: e.DATA_DIR ? path.resolve(e.DATA_DIR) : defaultDataDir(env, e.NODE_ENV),
     loginRateLimit: e.LOGIN_RATE_LIMIT,
+    agentFakeScript: agentFake ? path.resolve(agentFake) : null,
   };
 }
 

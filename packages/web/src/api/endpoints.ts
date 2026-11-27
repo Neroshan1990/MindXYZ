@@ -1,4 +1,12 @@
 import type {
+  AgentApprovalRequest,
+  AgentMode,
+  AgentRestoreResponse,
+  AgentSessionDetail,
+  AgentSessionInfo,
+  AgentSessionsResponse,
+  AgentSettings,
+  AgentStatus,
   AuditResponse,
   CreateRequest,
   CreateTokenRequest,
@@ -88,4 +96,30 @@ export const api = {
     apiSend<CreateTokenResponse>('POST', '/api/tokens', body),
   revokeToken: (id: string) =>
     apiSend<{ ok: true }>('DELETE', `/api/tokens/${encodeURIComponent(id)}`),
+
+  agentStatus: () => apiGet<AgentStatus>('/api/agent/status'),
+  agentSettings: (settings: AgentSettings) =>
+    apiSend<{ settings: AgentSettings }>('PUT', '/api/agent/settings', settings),
+  agentSessions: () => apiGet<AgentSessionsResponse>('/api/agent/sessions'),
+  agentCreate: (mode?: AgentMode) =>
+    apiSend<{ session: AgentSessionInfo }>('POST', '/api/agent/sessions', mode ? { mode } : {}),
+  agentSession: (id: string) => apiGet<AgentSessionDetail>(`/api/agent/sessions/${id}`),
+  agentRename: (id: string, title: string) =>
+    apiSend<{ session: AgentSessionInfo }>('PATCH', `/api/agent/sessions/${id}`, { title }),
+  agentDelete: (id: string) => apiSend<{ ok: true }>('DELETE', `/api/agent/sessions/${id}`),
+  agentSend: (id: string, text: string) =>
+    apiSend<{ ok: true }>('POST', `/api/agent/sessions/${id}/messages`, { text }),
+  agentMode: (id: string, mode: AgentMode) =>
+    apiSend<{ session: AgentSessionInfo }>('POST', `/api/agent/sessions/${id}/mode`, { mode }),
+  agentStop: (id: string) =>
+    apiSend<{ stopped: boolean }>('POST', `/api/agent/sessions/${id}/stop`, {}),
+  agentDecide: (id: string, callId: string, body: AgentApprovalRequest) =>
+    apiSend<{ ok: true }>(
+      'POST',
+      `/api/agent/sessions/${id}/approvals/${encodeURIComponent(callId)}`,
+      body,
+    ),
+  agentRestore: (snapshotId: string, force = false) =>
+    apiSend<AgentRestoreResponse>('POST', `/api/agent/snapshots/${snapshotId}/restore`, { force }),
+  agentEventsUrl: (id: string) => `/api/agent/sessions/${id}/events`,
 };

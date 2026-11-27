@@ -1,0 +1,575 @@
+import path from 'node:path';
+import { z } from 'zod';
+import {
+  AgentSettings,
+  TOKEN_SCOPES,
+  type AgentApprovalRequest,
+  type AgentMode,
+  type AgentRestoreResponse,
+  type AgentToolSummary,
+  type AgentUsage,
+  type RunEndReason,
+} from '@mindxyz/shared';
+import type { AuditLog } from '../audit';
+import { HttpError } from '../http';
+import type { ToolRegistry, ToolResult } from '../tools';
+import type { WorkspaceClient } from '../tools/workspaceClient';
+import { alwaysRuleFor, decide, isCompoundCommand } from './policy';
+import { addUsage, emptyUsage, totalTokens } from './pricing';
+import { modeMessage, SYSTEM_PROMPT } from './prompt';
+import {
+  ProviderError,
+  isToolUse,
+  type ContentBlock,
+  type Provider,
+  type ProviderTool,
+  type ToolUseBlock,
+} from './provider';
+import { MAX_SESSIONS, MAX_SESSION_BYTES, SessionStore, type AgentSession } from './sessions';
+import { AgentSettingsStore, SpendLedger } from './settings';
+import { SnapshotStore, isEditTool, type Capture } from './snapshots';
+
+/** Room for thinking plus a long reply (Opus 5.5 thinks within max_tokens). */
+const MAX_TOKENS = 64_000;
+const MAX_RUNNING = 2;
+/** What the model gets back from one tool call; the UI gets less. */
+const MAX_RESULT_CHARS = 100_000;
+const MAX_UI_RESULT_CHARS = 4000;
+/** Re-sends of one request after a dropped connection or unreadable tool input. */
+const MAX_RETRIES = 2;
+/** Turns in a row whose tool input was cut off at max_tokens before the run gives up. */
+const MAX_CUT_TURNS = 2;
+
+export interface AgentDeps {
+  dataDir: string | null;
+  registry: ToolRegistry;
+  workspace: WorkspaceClient;
+  audit: AuditLog;
+  /** The API key from the key store, read for each run (so a new key works at once). */
+  apiKey: () => string | undefined;
+  /** Makes the model client; tests and the browser tests pass a fake. */
+  provider: (apiKey: string) => Provider;
+  warn: (msg: string) => void;
+}
+
+interface Pending {
+  resolve: (d: {
+    decision: 'allow' | 'deny' | 'stopped';
+    always?: boolean;
+    reason?: string;
+  }) => void;
+}
+
+interface Run {
+  abort: AbortController;
+  stopped: boolean;
+  pending: Map<string, Pending>;
+  /** run_command calls in flight, by their exec runId, to end them on Stop. */
+  commands: Set<string>;
+  done: Promise<void>;
+}
+
+const clip = (text: string, max: number) =>
+  text.length <= max
+    ? text
+    : `${text.slice(0, Math.floor(max * 0.6))}\n[… ${text.length - max} characters cut …]\n${text.slice(-Math.floor(max * 0.4))}`;
+
+/** The tool list as the model sees it: every tool, always, in a fixed order. */
+export function toolsForModel(registry: ToolRegistry): ProviderTool[] {
+  return registry.allowed(TOKEN_SCOPES).map((t) => {
+    const schema = z.toJSONSchema(t.input, { io: 'input' }) as Record<string, unknown>;
+    delete schema.$schema;
+    return { name: t.name, description: t.description, input_schema: schema };
+  });
+}
+
+export function summarize(name: string, input: unknown): AgentToolSummary {
+  const o = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
+  const s = (k: string) => (typeof o[k] === 'string' ? (o[k] as string) : undefined);
+  const out: AgentToolSummary = {};
+  if (s('path') !== undefined) out.path = s('path');
+  if (s('from') !== undefined) out.path = s('from');
+  if (s('to') !== undefined) out.to = s('to');
+  if (s('command') !== undefined) out.command = clip(s('command')!, 2000);
+  if (s('cwd') !== undefined) out.cwd = s('cwd');
+  if (s('query') !== undefined) out.query = s('query');
+  if (name === 'write_file' && s('content') !== undefined)
+    out.bytes = Buffer.byteLength(s('content')!);
+  if (name === 'edit_file') {
+    if (s('old_string') !== undefined) out.oldText = clip(s('old_string')!, 1200);
+    if (s('new_string') !== undefined) out.newText = clip(s('new_string')!, 1200);
+  }
+  return out;
+}
+
+export class AgentService {
+  readonly sessions: SessionStore;
+  readonly settings: AgentSettingsStore;
+  readonly ledger: SpendLedger;
+  readonly snapshots: SnapshotStore;
+  private readonly tools: ProviderTool[];
+  private readonly runs = new Map<string, Run>();
+
+  constructor(private readonly deps: AgentDeps) {
+    const dir = deps.dataDir ? path.join(deps.dataDir, 'agent') : null;
+    this.sessions = new SessionStore(dir, deps.warn);
+    this.settings = new AgentSettingsStore(dir, deps.warn);
+    this.ledger = new SpendLedger(dir, deps.warn);
+    this.snapshots = new SnapshotStore(dir, deps.workspace, deps.warn);
+    this.tools = toolsForModel(deps.registry);
+  }
+
+  hasKey() {
+    return Boolean(this.deps.apiKey());
+  }
+
+  // ---------------------------------------------------------------- sessions
+
+  createSession(title?: string, mode?: AgentMode) {
+    if (this.sessions.size >= MAX_SESSIONS) {
+      throw new HttpError(409, `At most ${MAX_SESSIONS} sessions; delete some first`);
+    }
+    return this.sessions.create(this.allowedMode(mode ?? this.settings.get().defaultMode), title);
+  }
+
+  session(id: string): AgentSession {
+    const s = this.sessions.get(id);
+    if (!s) throw new HttpError(404, 'No agent session with that id');
+    return s;
+  }
+
+  deleteSession(id: string) {
+    if (this.runs.has(id)) throw new HttpError(409, 'Stop the agent first');
+    if (!this.sessions.delete(id)) throw new HttpError(404, 'No agent session with that id');
+    this.snapshots.forgetSession(id);
+  }
+
+  rename(id: string, title: string) {
+    this.session(id).emit({ type: 'title', title });
+  }
+
+  pendingIds(id: string): string[] {
+    return [...(this.runs.get(id)?.pending.keys() ?? [])];
+  }
+
+  private allowedMode(mode: AgentMode): AgentMode {
+    return mode === 'auto' && !this.settings.get().allowAuto ? 'auto-edit' : mode;
+  }
+
+  setMode(id: string, mode: AgentMode) {
+    if (mode === 'auto' && !this.settings.get().allowAuto) {
+      throw new HttpError(403, 'Auto mode is off. Turn on "Allow Auto mode" in Settings → Agent.');
+    }
+    const s = this.session(id);
+    if (s.mode !== mode) s.emit({ type: 'mode', mode, at: new Date().toISOString() });
+  }
+
+  updateSettings(next: AgentSettings) {
+    this.settings.set(AgentSettings.parse(next));
+  }
+
+  // ---------------------------------------------------------------- approvals and stop
+
+  decide(id: string, toolUseId: string, req: AgentApprovalRequest) {
+    const p = this.runs.get(id)?.pending.get(toolUseId);
+    if (!p) throw new HttpError(404, 'Nothing is waiting for that decision');
+    p.resolve({ decision: req.decision, always: req.always, reason: req.reason });
+  }
+
+  async stop(id: string) {
+    const run = this.runs.get(id);
+    if (!run) return false;
+    run.stopped = true;
+    run.abort.abort();
+    for (const p of run.pending.values()) p.resolve({ decision: 'stopped' });
+    await Promise.all(
+      [...run.commands].map((runId) =>
+        this.deps.workspace.request('POST', '/api/exec/cancel', { runId }).catch(() => undefined),
+      ),
+    );
+    await run.done;
+    return true;
+  }
+
+  async stopAll() {
+    await Promise.all([...this.runs.keys()].map((id) => this.stop(id)));
+  }
+
+  isRunning(id: string) {
+    return this.runs.has(id);
+  }
+
+  // ---------------------------------------------------------------- restore
+
+  async restore(snapshotId: string, force: boolean): Promise<AgentRestoreResponse> {
+    const res = await this.snapshots.restore(snapshotId, force);
+    if (!res) throw new HttpError(404, 'No snapshot with that id');
+    const owner = this.snapshots.list().find((s) => s.id === snapshotId)?.sessionId;
+    const s = owner ? this.sessions.get(owner) : undefined;
+    s?.emit({ type: 'restored', snapshotId, conflicts: res.conflicts });
+    return res;
+  }
+
+  // ---------------------------------------------------------------- runs
+
+  /** Start a run for a new message; resolves when it has started (not finished). */
+  send(id: string, text: string): { done: Promise<void> } {
+    const s = this.session(id);
+    if (this.runs.has(id)) throw new HttpError(409, 'The agent is already working in this session');
+    if (this.runs.size >= MAX_RUNNING) {
+      throw new HttpError(429, `At most ${MAX_RUNNING} sessions can work at once`);
+    }
+    const key = this.deps.apiKey();
+    if (!key) throw new HttpError(412, 'Add ANTHROPIC_API_KEY in Settings → API keys first');
+    if (s.bytes > MAX_SESSION_BYTES) {
+      throw new HttpError(409, 'This session is full (20 MB); start a new one');
+    }
+    const caps = this.settings.get().caps;
+    if (this.ledger.today() >= caps.maxUsdPerDay) {
+      throw new HttpError(429, `Today's agent spending cap ($${caps.maxUsdPerDay}) is reached`);
+    }
+    const run: Run = {
+      abort: new AbortController(),
+      stopped: false,
+      pending: new Map(),
+      commands: new Set(),
+      done: Promise.resolve(),
+    };
+    this.runs.set(id, run);
+    run.done = this.loop(s, run, text, this.deps.provider(key))
+      .catch((err: unknown) => {
+        this.deps.warn(`Agent run failed: ${String(err)}`);
+        this.end(s, 'error', `Internal error: ${(err as Error).message}`);
+      })
+      .finally(() => {
+        this.runs.delete(id);
+        s.emit({ type: 'state', state: 'idle' });
+      });
+    return { done: run.done };
+  }
+
+  private end(s: AgentSession, reason: RunEndReason, message?: string) {
+    s.emit({
+      type: 'run_end',
+      reason,
+      ...(message ? { message } : {}),
+      at: new Date().toISOString(),
+    });
+  }
+
+  /** Tell the model the mode when it is new to it. Always right after a user message. */
+  private tellMode(s: AgentSession) {
+    const mode = this.allowedMode(s.mode);
+    if (s.toldMode === mode) return;
+    s.addMessage({ role: 'system', content: modeMessage(mode, s.toldMode === null) }, mode);
+  }
+
+  private async loop(s: AgentSession, run: Run, text: string, provider: Provider) {
+    const at = () => new Date().toISOString();
+    s.emit({ type: 'state', state: 'running' });
+    s.answerDangling('Not run: the previous run ended before this call ran.');
+    s.emit({ type: 'run_start', at: at() });
+    if (s.title === 'New session')
+      s.emit({ type: 'title', title: text.replace(/\s+/g, ' ').slice(0, 60) });
+    s.emit({ type: 'user', text, at: at() });
+    s.addMessage({ role: 'user', content: [{ type: 'text', text }] });
+
+    let usage: AgentUsage = emptyUsage();
+    let cutTurns = 0;
+    for (;;) {
+      const settings = this.settings.get();
+      const { caps } = settings;
+      if (run.stopped) return this.end(s, 'stopped');
+      if (usage.requests >= caps.maxRequestsPerRun) {
+        return this.end(
+          s,
+          'cap',
+          `Stopped at the limit of ${caps.maxRequestsPerRun} model requests per run.`,
+        );
+      }
+      if (totalTokens(usage) >= caps.maxTokensPerRun) {
+        return this.end(
+          s,
+          'cap',
+          `Stopped at the limit of ${caps.maxTokensPerRun.toLocaleString('en')} tokens per run.`,
+        );
+      }
+      if (usage.usd >= caps.maxUsdPerRun) {
+        return this.end(
+          s,
+          'cap',
+          `Stopped at the spending limit of $${caps.maxUsdPerRun} per run.`,
+        );
+      }
+      if (this.ledger.today() >= caps.maxUsdPerDay) {
+        return this.end(s, 'cap', `Stopped at today's spending limit of $${caps.maxUsdPerDay}.`);
+      }
+
+      this.tellMode(s);
+      let result;
+      for (let attempt = 0; ; attempt++) {
+        try {
+          result = await provider.turn(
+            {
+              model: settings.model,
+              effort: settings.effort,
+              maxTokens: MAX_TOKENS,
+              system: SYSTEM_PROMPT,
+              tools: this.tools,
+              messages: s.messages,
+            },
+            {
+              onText: (t) => s.emit({ type: 'text_delta', text: t }),
+              onNote: (t) => s.emit({ type: 'note_delta', text: t }),
+              signal: run.abort.signal,
+            },
+          );
+          break;
+        } catch (err) {
+          const e = err instanceof ProviderError ? err : new ProviderError(String(err), 'fatal');
+          if (e.kind === 'aborted' || run.stopped) return this.end(s, 'stopped');
+          if (e.kind === 'retry' && attempt < MAX_RETRIES) continue;
+          return this.end(s, 'error', e.message);
+        }
+      }
+
+      s.addMessage({ role: 'assistant', content: result.content });
+      usage = addUsage(usage, result.model, result.usage);
+      const before = s.usage.usd;
+      const sessionUsage = addUsage(s.usage, result.model, result.usage);
+      this.ledger.add(sessionUsage.usd - before);
+      s.emit({
+        type: 'assistant',
+        text: result.content
+          .filter((b) => b.type === 'text')
+          .map((b) => String(b.text))
+          .join('\n\n'),
+        notes: result.content
+          .filter(
+            (b) => b.type === 'thinking' && typeof b.thinking === 'string' && b.thinking.trim(),
+          )
+          .map((b) => String(b.thinking)),
+        model: result.model,
+        at: at(),
+      });
+      s.emit({ type: 'usage', run: usage, session: sessionUsage, todayUsd: this.ledger.today() });
+
+      if (result.stopReason === 'refusal') {
+        const why = result.refusal?.category ? ` (${result.refusal.category})` : '';
+        return this.end(s, 'refusal', `Claude declined this request${why}.`);
+      }
+      const calls = result.content.filter(isToolUse);
+      if (calls.length === 0) {
+        return this.end(
+          s,
+          'done',
+          result.stopReason === 'max_tokens'
+            ? 'The reply was cut off at the output limit.'
+            : undefined,
+        );
+      }
+      if (result.stopReason === 'max_tokens') {
+        // A tool input cut off mid-way can still look valid: never run it.
+        if (++cutTurns > MAX_CUT_TURNS) {
+          this.answerAll(s, calls, 'Not run.');
+          return this.end(
+            s,
+            'error',
+            'The model kept running out of output space in the middle of a tool call.',
+          );
+        }
+        this.answerAll(
+          s,
+          calls,
+          'Not run: your output was cut off at the token limit in the middle of this call. Make smaller changes, one at a time.',
+        );
+        continue;
+      }
+      cutTurns = 0;
+
+      const results: ContentBlock[] = [];
+      for (const call of calls) {
+        if (run.stopped) {
+          results.push(toolResult(call.id, 'Not run: the user stopped the agent.', true));
+          continue;
+        }
+        results.push(await this.handleCall(s, run, call));
+      }
+      s.addMessage({ role: 'user', content: results });
+      if (run.stopped) return this.end(s, 'stopped');
+    }
+  }
+
+  private answerAll(s: AgentSession, calls: ToolUseBlock[], text: string) {
+    s.addMessage({ role: 'user', content: calls.map((c) => toolResult(c.id, text, true)) });
+  }
+
+  private async handleCall(s: AgentSession, run: Run, call: ToolUseBlock): Promise<ContentBlock> {
+    const tool = this.deps.registry.get(call.name);
+    const summary = summarize(call.name, call.input);
+    if (!tool) {
+      s.emit({
+        type: 'tool_call',
+        id: call.id,
+        name: call.name,
+        summary,
+        decision: 'deny',
+        reason: 'Unknown tool',
+        canUndo: false,
+        canAlways: false,
+      });
+      s.emit({ type: 'tool_result', id: call.id, ok: false, text: `Unknown tool ${call.name}` });
+      return toolResult(call.id, `Unknown tool ${call.name}.`, true);
+    }
+    const settings = this.settings.get();
+    const mode = this.allowedMode(s.mode);
+    let decision = decide(mode, settings.rules, tool, call.input);
+
+    // Undo is possible for file changes the snapshot can hold; anything else asks first.
+    let capture: Capture | null = null;
+    if (decision.action !== 'deny' && isEditTool(call.name)) {
+      capture = await this.snapshots
+        .capture(call.name, call.input)
+        .catch((err: unknown): Capture => ({ ok: false, why: String(err) }));
+      if (!capture.ok && decision.action === 'allow') decision = { action: 'ask' };
+    }
+    const canUndo = capture?.ok === true;
+    const always = alwaysRuleFor(call.name, call.input);
+    const canAlways =
+      always !== null &&
+      always.length <= 500 &&
+      !(call.name === 'run_command' && isCompoundCommand(summary.command ?? ''));
+
+    if (decision.action === 'deny') {
+      s.emit({
+        type: 'tool_call',
+        id: call.id,
+        name: call.name,
+        summary,
+        decision: 'deny',
+        reason: decision.reason,
+        canUndo: false,
+        canAlways: false,
+      });
+      s.emit({ type: 'tool_result', id: call.id, ok: false, text: decision.reason });
+      return toolResult(call.id, `Not run. ${decision.reason}`, true);
+    }
+
+    if (decision.action === 'ask') {
+      const reason =
+        capture && !capture.ok
+          ? `This change cannot be undone (${capture.why}).`
+          : decision.rule
+            ? `The rule "ask ${decision.rule}" applies.`
+            : undefined;
+      s.emit({
+        type: 'tool_call',
+        id: call.id,
+        name: call.name,
+        summary,
+        decision: 'ask',
+        ...(reason ? { reason } : {}),
+        canUndo,
+        canAlways,
+      });
+      s.emit({ type: 'state', state: 'waiting' });
+      const answer = await new Promise<{
+        decision: 'allow' | 'deny' | 'stopped';
+        always?: boolean;
+        reason?: string;
+      }>((resolve) => run.pending.set(call.id, { resolve }));
+      run.pending.delete(call.id);
+      s.emit({ type: 'state', state: 'running' });
+      if (answer.decision === 'stopped') {
+        s.emit({ type: 'approval', id: call.id, decision: 'deny' });
+        s.emit({ type: 'tool_result', id: call.id, ok: false, text: 'Stopped' });
+        return toolResult(call.id, 'Not run: the user stopped the agent.', true);
+      }
+      s.emit({
+        type: 'approval',
+        id: call.id,
+        decision: answer.decision,
+        ...(answer.always ? { always: true } : {}),
+      });
+      if (answer.decision === 'deny') {
+        const why = answer.reason ? ` They said: ${answer.reason}` : '';
+        s.emit({
+          type: 'tool_result',
+          id: call.id,
+          ok: false,
+          text: `Declined${answer.reason ? `: ${answer.reason}` : ''}`,
+        });
+        return toolResult(call.id, `Not run: the user declined this action.${why}`, true);
+      }
+      if (answer.always) this.addAllowRule(call);
+      // Time may have passed: save the files as they are now.
+      if (capture?.ok) {
+        capture = await this.snapshots
+          .capture(call.name, call.input)
+          .catch((err: unknown): Capture => ({ ok: false, why: String(err) }));
+      }
+    } else {
+      s.emit({
+        type: 'tool_call',
+        id: call.id,
+        name: call.name,
+        summary,
+        decision: 'auto',
+        canUndo,
+        canAlways,
+      });
+    }
+
+    const runId = `agent-${call.id}`.slice(0, 100).replace(/[^A-Za-z0-9_-]/g, '_');
+    if (call.name === 'run_command') run.commands.add(runId);
+    let res: ToolResult;
+    try {
+      res = await this.deps.registry.call(call.name, call.input, {
+        workspace: this.deps.workspace,
+        scopes: TOKEN_SCOPES,
+        actor: { kind: 'agent', id: s.id, name: s.title },
+        ip: 'agent',
+        audit: this.deps.audit,
+        runId,
+      });
+    } finally {
+      run.commands.delete(runId);
+    }
+    let snapshotId: string | undefined;
+    if (!res.isError && capture?.ok) {
+      snapshotId = await this.snapshots
+        .commit(capture, { sessionId: s.id, toolUseId: call.id, tool: call.name })
+        .catch((err: unknown) => {
+          this.deps.warn(`Could not save an undo snapshot: ${String(err)}`);
+          return undefined;
+        });
+    }
+    s.emit({
+      type: 'tool_result',
+      id: call.id,
+      ok: !res.isError,
+      text: clip(res.text, MAX_UI_RESULT_CHARS),
+      ...(snapshotId ? { snapshotId } : {}),
+    });
+    return toolResult(call.id, clip(res.text, MAX_RESULT_CHARS), res.isError === true);
+  }
+
+  private addAllowRule(call: ToolUseBlock) {
+    const pattern = alwaysRuleFor(call.name, call.input);
+    if (!pattern || pattern.length > 500) return;
+    const current = this.settings.get();
+    if (current.rules.some((r) => r.action === 'allow' && r.pattern === pattern)) return;
+    try {
+      this.settings.set({ ...current, rules: [...current.rules, { action: 'allow', pattern }] });
+    } catch (err) {
+      this.deps.warn(`Could not save the rule: ${(err as Error).message}`);
+    }
+  }
+}
+
+const toolResult = (id: string, text: string, isError: boolean): ContentBlock => ({
+  type: 'tool_result',
+  tool_use_id: id,
+  content: text || '(no output)',
+  ...(isError ? { is_error: true } : {}),
+});

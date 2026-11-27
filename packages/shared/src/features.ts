@@ -138,8 +138,16 @@ export const ExecRequest = z.object({
   timeoutSec: z.number().int().min(1).max(3600).default(120),
   /** Output kept for the result; beyond it the middle is cut out. */
   maxOutputKb: z.number().int().min(1).max(4096).default(256),
+  /** A name the caller picks so it can stop the command early (POST /api/exec/cancel). */
+  runId: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{1,100}$/)
+    .optional(),
 });
 export type ExecRequest = z.input<typeof ExecRequest>;
+
+export const ExecCancelRequest = z.object({ runId: z.string().regex(/^[A-Za-z0-9_-]{1,100}$/) });
+export type ExecCancelRequest = z.infer<typeof ExecCancelRequest>;
 
 export interface ExecResult {
   /** The terminal the command ran in (still listed, with its full output, until closed). */

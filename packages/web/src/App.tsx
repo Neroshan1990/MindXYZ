@@ -1,4 +1,5 @@
 import { useEffect, useState, useSyncExternalStore, type CSSProperties } from 'react';
+import { AgentPanel } from './agent/AgentPanel';
 import { LoginPage } from './auth/LoginPage';
 import { EditorPane } from './editor/EditorPane';
 import { hasUnsavedChanges, saveDoc } from './editor/session';
@@ -58,6 +59,7 @@ const NAV: { id: MobileView; label: string; icon: string }[] = [
   { id: 'editor', label: 'Editor', icon: '📝' },
   { id: 'terminal', label: 'Terminal', icon: '⌨️' },
   { id: 'search', label: 'Search', icon: '🔍' },
+  { id: 'agent', label: 'Agent', icon: '✦' },
 ];
 
 /** Ctrl+`: focus the active terminal, or open one. */
@@ -198,12 +200,17 @@ function Workbench() {
   const ws = useConnection((s) => s.status);
   const branch = useGit((s) => s.branch);
 
-  const sidebar = isMobile ? (mobileView === 'search' ? 'search' : 'files') : sidebarView;
+  const sidebar = isMobile
+    ? mobileView === 'search' || mobileView === 'agent'
+      ? mobileView
+      : 'files'
+    : sidebarView;
 
   return (
     <div
       className="app"
       data-active={mobileView}
+      data-sidebar={sidebar}
       style={{ '--panel-h': `${panelHeight}px` } as CSSProperties}
     >
       <header className="topbar">
@@ -260,10 +267,24 @@ function Workbench() {
         >
           🔍
         </button>
+        <button
+          className={sidebarView === 'agent' ? 'active' : ''}
+          title="Agent"
+          aria-label="Agent"
+          onClick={() => setState({ sidebarView: 'agent' })}
+        >
+          ✦
+        </button>
       </nav>
 
       <aside className="sidebar pane" data-pane={sidebar}>
-        {sidebar === 'files' ? <Explorer /> : <SearchPanel />}
+        {sidebar === 'files' ? (
+          <Explorer />
+        ) : sidebar === 'search' ? (
+          <SearchPanel />
+        ) : (
+          <AgentPanel />
+        )}
       </aside>
 
       <main className="editor pane" data-pane="editor">

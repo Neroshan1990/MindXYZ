@@ -29,6 +29,51 @@ const write = (rel, text) => {
 };
 write('hello.txt', 'hello\n');
 write('conflict.txt', CONFLICT_FILE);
+write('agent.txt', 'one\ntwo\n');
+
+// The agent's model, scripted: no API key, no network, no cost. A scenario is picked by text in
+// the user's message; its turns are the model's answers, one per request.
+const fakeScript = path.join(E2E_DIR, 'agent-fake.json');
+fs.writeFileSync(
+  fakeScript,
+  JSON.stringify({
+    scenarios: [
+      {
+        when: 'What is in agent.txt',
+        turns: [
+          {
+            note: 'Reading agent.txt first.',
+            tools: [{ name: 'read_file', input: { path: 'agent.txt' } }],
+          },
+          { text: 'agent.txt has two lines: one and two.' },
+        ],
+      },
+      {
+        when: 'Change agent.txt',
+        turns: [
+          {
+            tools: [
+              {
+                name: 'edit_file',
+                input: { path: 'agent.txt', old_string: 'two', new_string: 'TWO' },
+              },
+            ],
+          },
+          { text: 'Changed line two of agent.txt.' },
+        ],
+      },
+      {
+        when: 'Run the date',
+        turns: [
+          { tools: [{ name: 'run_command', input: { command: 'date' } }] },
+          { text: 'Understood, I did not run it.' },
+        ],
+      },
+      { when: 'Take your time', turns: [{ text: 'Thinking hard', delayMs: 20000 }] },
+      { when: 'Hello from the phone', turns: [{ text: 'Hi! The phone layout works.' }] },
+    ],
+  }),
+);
 // A folder of projects, like ~/projects: the repository is one level down.
 write('project/notes.md', '# Notes\n\nline one\nline two\n');
 const git = (...args) =>
@@ -108,4 +153,6 @@ start('index.js', {
   COOKIE_SECURE: 'false',
   // Every test logs in.
   LOGIN_RATE_LIMIT: '1000',
+  MINDXYZ_AGENT_FAKE: fakeScript,
+  MINDXYZ_E2E: '1',
 });

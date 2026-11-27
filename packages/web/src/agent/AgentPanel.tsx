@@ -1,0 +1,496 @@
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  AGENT_MODES,
+  AGENT_MODE_LABELS,
+  type AgentEvent,
+  type AgentMode,
+  type AgentToolSummary,
+} from '@mindxyz/shared';
+import { api } from '../api/endpoints';
+import { openFile } from '../editor/session';
+import { openSettings } from '../settings/SettingsDialog';
+import { errorMessage, notify } from '../store';
+import { confirmDialog, promptDialog } from '../ui/dialogs';
+import {
+  decide,
+  deleteSession,
+  initAgent,
+  newSession,
+  openSession,
+  renameSession,
+  sendMessage,
+  setMode,
+  stopAgent,
+  useAgent,
+  useCurrentSession,
+} from './store';
+
+const TOOL_LABELS: Record<string, string> = {
+  list_files: 'List',
+  read_file: 'Read',
+  find_files: 'Find files',
+  search_text: 'Search',
+  git_status: 'Git status',
+  git_diff: 'Git diff',
+  write_file: 'Write',
+  edit_file: 'Edit',
+  create_folder: 'New folder',
+  move: 'Move',
+  delete: 'Delete',
+  run_command: 'Run',
+  open_in_editor: 'Show',
+};
+
+const usd = (n: number) => (n < 0.01 && n > 0 ? '<$0.01' : `$${n.toFixed(2)}`);
+const tokens = (n: number) =>
+  n >= 1_000_000
+    ? `${(n / 1_000_000).toFixed(1)}M`
+    : n >= 1000
+      ? `${Math.round(n / 1000)}k`
+      : String(n);
+
+/** Plain text with ``` fenced blocks shown as code. */
+function RichText({ text }: { text: string }) {
+  const parts = text.split(/```[^\n]*\n?/);
+  return (
+    <>
+      {parts.map((p, i) =>
+        i % 2 === 1 ? (
+          <pre key={i} className="agent-code">
+            {p.replace(/\n$/, '')}
+          </pre>
+        ) : p.trim() ? (
+          <p key={i} className="agent-text">
+            {p.trim()}
+          </p>
+        ) : null,
+      )}
+    </>
+  );
+}
+
+function PathLink({ path }: { path: string }) {
+  return (
+    <button className="link agent-path" title={`Open ${path}`} onClick={() => void openFile(path)}>
+      {path || '(workspace root)'}
+    </button>
+  );
+}
+
+function Summary({ name, s }: { name: string; s: AgentToolSummary }) {
+  return (
+    <span className="agent-summary">
+      {s.command !== undefined && <code className="agent-command">{s.command}</code>}
+      {s.path !== undefined && name !== 'run_command' && <PathLink path={s.path} />}
+      {s.to !== undefined && (
+        <>
+          {' → '}
+          <PathLink path={s.to} />
+        </>
+      )}
+      {s.query !== undefined && <code>{s.query}</code>}
+      {s.cwd ? <span className="muted-text small"> in {s.cwd}</span> : null}
+      {s.bytes !== undefined && <span className="muted-text small"> ({s.bytes} bytes)</span>}
+    </span>
+  );
+}
+
+type CallEvent = Extract<AgentEvent, { type: 'tool_call' }>;
+type ResultEvent = Extract<AgentEvent, { type: 'tool_result' }>;
+
+function ToolCall({
+  call,
+  result,
+  decision,
+  restored,
+  pending,
+}: {
+  call: CallEvent;
+  result?: ResultEvent;
+  decision?: 'allow' | 'deny';
+  restored: boolean;
+  pending: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const label = TOOL_LABELS[call.name] ?? call.name;
+  const status = pending
+    ? 'Waiting for you'
+    : !result
+      ? 'Running…'
+      : call.decision === 'deny'
+        ? 'Blocked'
+        : decision === 'deny'
+          ? 'Declined'
+          : result.ok
+            ? restored
+              ? 'Undone'
+              : 'Done'
+            : 'Failed';
+
+  const undo = async (force = false) => {
+    if (!result?.snapshotId) return;
+    setBusy(true);
+    try {
+      const r = await api.agentRestore(result.snapshotId, force);
+      if (r.conflicts.length && !force) {
+        const ok = await confirmDialog({
+          title: 'Files changed since',
+          message: `${r.conflicts.join(', ')} changed after the agent's edit. Undo anyway and lose those changes?`,
+          okLabel: 'Undo anyway',
+          danger: true,
+        });
+        if (ok) await undo(true);
+      } else if (r.restored.length) {
+        notify(`Undone: ${r.restored.join(', ')}`);
+      }
+    } catch (err) {
+      notify(errorMessage(err), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className={`agent-tool${pending ? ' asking' : ''}`} data-status={status}>
+      <div className="agent-tool-head">
+        <span
+          className={`chip${call.name === 'run_command' || call.name === 'delete' ? ' strong' : ''}`}
+        >
+          {label}
+        </span>
+        <Summary name={call.name} s={call.summary} />
+        <span className="agent-tool-status small">{status}</span>
+      </div>
+      {call.summary.oldText !== undefined && (pending || open) && (
+        <div className="agent-edit">
+          <pre className="agent-old">{call.summary.oldText}</pre>
+          <pre className="agent-new">{call.summary.newText}</pre>
+        </div>
+      )}
+      {pending && (
+        <div className="agent-approval" role="group" aria-label={`Approve ${label}`}>
+          {call.reason && <p className="small">{call.reason}</p>}
+          <p className="small muted-text">
+            {call.canUndo
+              ? 'This change can be undone.'
+              : call.name === 'run_command'
+                ? 'Commands cannot be undone. It runs in a terminal tab you can watch and stop.'
+                : call.name === 'open_in_editor'
+                  ? 'Opens a file in your IDE tabs.'
+                  : 'This change cannot be undone.'}
+          </p>
+          <div className="agent-approval-buttons">
+            <button className="btn primary small" onClick={() => void decide(call.id, 'allow')}>
+              Approve
+            </button>
+            {call.canAlways && (
+              <button
+                className="btn small"
+                title="Approve, and from now on allow exactly this without asking"
+                onClick={() => void decide(call.id, 'allow', true)}
+              >
+                Approve always
+              </button>
+            )}
+            <button className="btn small danger" onClick={() => void decide(call.id, 'deny')}>
+              Deny
+            </button>
+          </div>
+        </div>
+      )}
+      {result && (
+        <div className="agent-tool-foot">
+          <button className="link small" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
+            {open ? 'Hide result' : 'Show result'}
+          </button>
+          {result.snapshotId && !restored && (
+            <button className="btn small" disabled={busy} onClick={() => void undo()}>
+              Undo
+            </button>
+          )}
+        </div>
+      )}
+      {result && open && <pre className="agent-result">{result.text}</pre>}
+    </div>
+  );
+}
+
+function Transcript() {
+  const events = useAgent((s) => s.events);
+  const pending = useAgent((s) => s.pending);
+  const streamText = useAgent((s) => s.streamText);
+  const streamNotes = useAgent((s) => s.streamNotes);
+  const state = useAgent((s) => s.state);
+  const end = useRef<HTMLDivElement>(null);
+
+  const { results, decisions, restored } = useMemo(() => {
+    const results = new Map<string, ResultEvent>();
+    const decisions = new Map<string, 'allow' | 'deny'>();
+    const restored = new Set<string>();
+    for (const { event: e } of events) {
+      if (e.type === 'tool_result') results.set(e.id, e);
+      if (e.type === 'approval') decisions.set(e.id, e.decision);
+      if (e.type === 'restored' && e.conflicts.length === 0) restored.add(e.snapshotId);
+    }
+    return { results, decisions, restored };
+  }, [events]);
+
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: 'end' });
+  }, [events.length, streamText, streamNotes, pending.length]);
+
+  const items: ReactNode[] = [];
+  for (const { seq, event: e } of events) {
+    if (e.type === 'user') {
+      items.push(
+        <div key={seq} className="agent-msg user">
+          <RichText text={e.text} />
+        </div>,
+      );
+    } else if (e.type === 'assistant') {
+      if (!e.text && e.notes.length === 0) continue;
+      items.push(
+        <div key={seq} className="agent-msg assistant">
+          {e.notes.map((n, i) => (
+            <p key={i} className="agent-note">
+              {n}
+            </p>
+          ))}
+          {e.text && <RichText text={e.text} />}
+        </div>,
+      );
+    } else if (e.type === 'tool_call') {
+      const result = results.get(e.id);
+      items.push(
+        <ToolCall
+          key={seq}
+          call={e}
+          result={result}
+          decision={decisions.get(e.id)}
+          restored={!!result?.snapshotId && restored.has(result.snapshotId)}
+          pending={pending.includes(e.id)}
+        />,
+      );
+    } else if (e.type === 'mode') {
+      items.push(
+        <p key={seq} className="agent-line small">
+          Mode: {AGENT_MODE_LABELS[e.mode]}
+        </p>,
+      );
+    } else if (e.type === 'run_end' && (e.reason !== 'done' || e.message)) {
+      const what = {
+        done: '',
+        stopped: 'Stopped.',
+        cap: 'Limit reached.',
+        refusal: 'Declined.',
+        error: 'Error.',
+        interrupted: 'Interrupted.',
+      }[e.reason];
+      items.push(
+        <p
+          key={seq}
+          className={`agent-line small${e.reason === 'error' ? ' error' : ''}`}
+          role="status"
+        >
+          {what} {e.message}
+        </p>,
+      );
+    }
+  }
+
+  return (
+    <div className="agent-transcript" aria-live="polite">
+      {items.length === 0 && state === 'idle' && (
+        <p className="muted-text small agent-empty">
+          Ask the agent to explain, change or fix something in your workspace. In Manual mode it
+          asks before every change and command; each file change can be undone.
+        </p>
+      )}
+      {items}
+      {(streamNotes || streamText) && (
+        <div className="agent-msg assistant streaming">
+          {streamNotes && <p className="agent-note">{streamNotes}</p>}
+          {streamText && <RichText text={streamText} />}
+        </div>
+      )}
+      {state === 'running' && !streamText && (
+        <p className="agent-line small muted-text">Working…</p>
+      )}
+      <div ref={end} />
+    </div>
+  );
+}
+
+function SessionBar() {
+  const sessions = useAgent((s) => s.sessions);
+  const current = useCurrentSession();
+  const running = useAgent((s) => s.state !== 'idle');
+
+  const rename = async () => {
+    if (!current) return;
+    const title = await promptDialog({
+      title: 'Rename session',
+      initial: current.title,
+      okLabel: 'Rename',
+    });
+    if (title?.trim()) await renameSession(current.id, title.trim());
+  };
+  const remove = async () => {
+    if (!current) return;
+    const ok = await confirmDialog({
+      title: 'Delete session?',
+      message: `"${current.title}" and its undo history will be deleted. Files are not changed.`,
+      okLabel: 'Delete',
+      danger: true,
+    });
+    if (ok) await deleteSession(current.id);
+  };
+
+  return (
+    <div className="agent-sessionbar">
+      <select
+        aria-label="Agent session"
+        value={current?.id ?? ''}
+        onChange={(e) => void openSession(e.target.value)}
+      >
+        {!current && <option value="">No session</option>}
+        {sessions.map((s) => (
+          <option key={s.id} value={s.id}>
+            {s.title}
+          </option>
+        ))}
+      </select>
+      <button className="btn small" onClick={() => void newSession()} title="New session">
+        New
+      </button>
+      {current && (
+        <>
+          <button className="btn small" onClick={() => void rename()} title="Rename session">
+            Rename
+          </button>
+          <button
+            className="btn small"
+            disabled={running}
+            onClick={() => void remove()}
+            title="Delete session"
+          >
+            Delete
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
+function Composer() {
+  const [text, setText] = useState('');
+  const state = useAgent((s) => s.state);
+  const status = useAgent((s) => s.status);
+  const current = useCurrentSession();
+  const usage = useAgent((s) => s.usage);
+  const error = useAgent((s) => s.error);
+  const running = state !== 'idle';
+  const mode: AgentMode = current?.mode ?? status?.settings.defaultMode ?? 'manual';
+  const modes = AGENT_MODES.filter(
+    (m) => m !== 'auto' || status?.settings.allowAuto || mode === 'auto',
+  );
+
+  const submit = async () => {
+    const t = text.trim();
+    if (!t || running) return;
+    if (await sendMessage(t)) setText('');
+  };
+
+  return (
+    <div className="agent-composer">
+      {error && <p className="error small">{error}</p>}
+      <textarea
+        aria-label="Message to the agent"
+        placeholder="Ask the agent… (Ctrl+Enter to send)"
+        value={text}
+        rows={3}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+            e.preventDefault();
+            void submit();
+          }
+        }}
+      />
+      <div className="agent-composer-row">
+        <label className="agent-mode">
+          <span className="small muted-text">Mode</span>
+          <select
+            aria-label="Agent mode"
+            value={mode}
+            disabled={!current}
+            onChange={(e) => void setMode(e.target.value as AgentMode)}
+          >
+            {modes.map((m) => (
+              <option key={m} value={m}>
+                {AGENT_MODE_LABELS[m]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <span
+          className="agent-usage small muted-text"
+          title="Estimated cost: this run · this session · today"
+        >
+          {usage
+            ? `${usd(usage.run.usd)} · ${tokens(usage.run.inputTokens + usage.run.cacheReadTokens + usage.run.cacheWriteTokens + usage.run.outputTokens)} tok · today ${usd(usage.todayUsd)}`
+            : status
+              ? `today ${usd(status.todayUsd)}`
+              : ''}
+        </span>
+        {running ? (
+          <button className="btn danger" onClick={() => void stopAgent()}>
+            Stop
+          </button>
+        ) : (
+          <button className="btn primary" disabled={!text.trim()} onClick={() => void submit()}>
+            Send
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** The agent: chat with Claude about the workspace; it acts through the same tools as MCP clients. */
+export function AgentPanel() {
+  const status = useAgent((s) => s.status);
+
+  useEffect(() => {
+    void initAgent();
+  }, []);
+
+  return (
+    <div className="agent-panel">
+      <div className="explorer-header">
+        <h2>Agent</h2>
+      </div>
+      {status && !status.hasKey ? (
+        <div className="agent-nokey">
+          <p>
+            The agent uses Claude through your Anthropic API key. Add <code>ANTHROPIC_API_KEY</code>{' '}
+            in Settings → API keys; it stays on the server.
+          </p>
+          <button className="btn primary" onClick={openSettings}>
+            Open Settings
+          </button>
+          <button className="btn" onClick={() => void initAgent()}>
+            Check again
+          </button>
+        </div>
+      ) : (
+        <>
+          <SessionBar />
+          <Transcript />
+          <Composer />
+        </>
+      )}
+    </div>
+  );
+}

@@ -49,7 +49,10 @@ async function request<T>(
 
 export const apiGet = <T>(url: string, signal?: AbortSignal) =>
   request<T>('GET', url, undefined, signal);
-export const apiSend = <T>(method: 'POST' | 'PUT' | 'DELETE', url: string, body?: unknown) =>
-  request<T>(method, url, body);
+export const apiSend = <T>(
+  method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
+  url: string,
+  body?: unknown,
+) => request<T>(method, url, body);
 
 export const isAbort = (err: unknown) => err instanceof DOMException && err.name === 'AbortError';

@@ -56,8 +56,8 @@ export function SecretsSection() {
     <section className="settings-section" aria-labelledby="secrets-title">
       <h4 id="secrets-title">API keys</h4>
       <p className="muted-text small">
-        Stored on the server, never shown again in the browser. Used later by the agent to call
-        model providers.
+        Stored on the server, never shown again in the browser. The agent uses ANTHROPIC_API_KEY to
+        call Claude.
       </p>
       {data && !data.isolated && (
         <p className="settings-note small" role="note">
@@ -161,6 +161,11 @@ export function ActivitySection() {
               {e.actor?.kind === 'token' && (
                 <span className="chip" title="An AI client with an access token">
                   {e.actor.name}
+                </span>
+              )}
+              {e.actor?.kind === 'agent' && (
+                <span className="chip" title={`The agent, session "${e.actor.name}"`}>
+                  ✦ agent
                 </span>
               )}
               <code>

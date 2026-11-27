@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import {
   CONFLICT_FILE,
   PASSWORD,
@@ -260,6 +260,96 @@ test('an AI client can point the open IDE at a file', async ({ page, baseURL, pl
   }
   await expect(page.locator('.editor-pane .crumbs')).toHaveText('project/notes.md');
   await expect(page.locator('.toast')).toContainText('An AI client opened project/notes.md:3');
+});
+
+// ---------------------------------------------------------------- the agent (fake model)
+
+async function openAgent(page: Page, fresh = true) {
+  await page.getByRole('button', { name: 'Agent', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Agent' })).toBeVisible();
+  if (fresh) await page.getByRole('button', { name: 'New', exact: true }).click();
+}
+
+async function ask(page: Page, text: string) {
+  await page.getByLabel('Message to the agent').fill(text);
+  await page.getByRole('button', { name: 'Send' }).click();
+}
+
+const transcript = (page: Page) => page.locator('.agent-transcript');
+const toolRow = (page: Page, chip: string) =>
+  page
+    .locator('.agent-tool')
+    .filter({ has: page.locator('.chip', { hasText: chip }) })
+    .last();
+
+test('the agent answers from the workspace, with its progress and tool calls', async ({ page }) => {
+  await login(page);
+  await openAgent(page, false);
+  await ask(page, 'What is in agent.txt?');
+  await expect(transcript(page)).toContainText('agent.txt has two lines: one and two.');
+  await expect(transcript(page)).toContainText('Reading agent.txt first.');
+  const row = toolRow(page, 'Read');
+  await expect(row).toContainText('agent.txt');
+  await expect(row.locator('.agent-tool-status')).toHaveText('Done');
+  await row.getByRole('button', { name: 'Show result' }).click();
+  await expect(row.locator('.agent-result')).toContainText('2\ttwo');
+});
+
+test('an agent edit waits for approval, and Undo puts the file back', async ({ page }) => {
+  await login(page);
+  await openAgent(page);
+  await ask(page, 'Change agent.txt please');
+  const row = toolRow(page, 'Edit');
+  await expect(row.locator('.agent-tool-status')).toHaveText('Waiting for you');
+  await expect(row.locator('.agent-new')).toHaveText('TWO');
+  await expect(row).toContainText('This change can be undone.');
+  expect(readWorkspace('agent.txt')).toBe('one\ntwo\n');
+  await row.getByRole('button', { name: 'Approve', exact: true }).click();
+  await expect(row.locator('.agent-tool-status')).toHaveText('Done');
+  await expect(transcript(page)).toContainText('Changed line two of agent.txt.');
+  expect(readWorkspace('agent.txt')).toBe('one\nTWO\n');
+  await row.getByRole('button', { name: 'Undo' }).click();
+  await expect(row.locator('.agent-tool-status')).toHaveText('Undone');
+  await expect.poll(() => readWorkspace('agent.txt')).toBe('one\ntwo\n');
+});
+
+test('a denied command is not run, and Stop ends a run', async ({ page }) => {
+  await login(page);
+  await openAgent(page);
+  await ask(page, 'Run the date command');
+  const row = toolRow(page, 'Run');
+  await expect(row).toContainText('Commands cannot be undone');
+  await row.getByRole('button', { name: 'Deny' }).click();
+  await expect(row.locator('.agent-tool-status')).toHaveText('Declined');
+  await expect(transcript(page)).toContainText('Understood, I did not run it.');
+  await expect(page.getByRole('tab', { name: /▶ date/ })).toHaveCount(0);
+
+  await ask(page, 'Take your time');
+  await page.getByRole('button', { name: 'Stop' }).click();
+  await expect(transcript(page)).toContainText('Stopped.');
+  await expect(page.getByRole('button', { name: 'Send' })).toBeVisible();
+});
+
+test('in Plan mode the agent cannot change files', async ({ page }) => {
+  await login(page);
+  await openAgent(page);
+  await page.getByLabel('Agent mode').selectOption('plan');
+  await expect(transcript(page)).toContainText('Mode: Plan');
+  await ask(page, 'Change agent.txt now');
+  const row = toolRow(page, 'Edit');
+  await expect(row.locator('.agent-tool-status')).toHaveText('Blocked');
+  await expect(transcript(page)).toContainText('Changed line two');
+  expect(readWorkspace('agent.txt')).toBe('one\ntwo\n');
+});
+
+test('phone layout: the agent is one of the views @phone', async ({ page }) => {
+  await login(page);
+  await page.locator('.bottomnav').getByRole('button', { name: /Agent/ }).tap();
+  await expect(page.getByRole('heading', { name: 'Agent' })).toBeVisible();
+  await expect(page.locator('.editor')).toBeHidden();
+  await page.getByLabel('Message to the agent').fill('Hello from the phone');
+  await page.getByRole('button', { name: 'Send' }).tap();
+  await expect(transcript(page)).toContainText('Hi! The phone layout works.');
 });
 
 test('phone layout: one view at a time with a bottom bar @phone', async ({ page }) => {

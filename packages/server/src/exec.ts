@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import type { FastifyInstance } from 'fastify';
-import { ExecRequest, type ExecResult } from '@mindxyz/shared';
+import { ExecCancelRequest, ExecRequest, type ExecResult } from '@mindxyz/shared';
 import { setAuditDetail } from './audit';
 import type { PathGuard } from './fs/pathGuard';
 import { HttpError, parseInput } from './http';
@@ -78,8 +78,22 @@ export interface ExecDeps {
  * terminal like any other, so whoever has the IDE open sees it and can stop it.
  */
 export function registerExecRoute(app: FastifyInstance, deps: ExecDeps) {
+  /** Commands started with a runId, so the caller (the agent's Stop) can end them early. */
+  const byRunId = new Map<string, { id: string; cancelled: boolean }>();
+
+  app.post('/api/exec/cancel', async (req) => {
+    const { runId } = parseInput(ExecCancelRequest, req.body);
+    const run = byRunId.get(runId);
+    if (run) {
+      run.cancelled = true;
+      deps.terminals.terminate(run.id);
+    }
+    return { stopped: run !== undefined };
+  });
+
   app.post('/api/exec', async (req, reply): Promise<ExecResult> => {
     const body = parseInput(ExecRequest, req.body);
+    if (body.runId && byRunId.has(body.runId)) throw new HttpError(409, 'runId is in use');
     const cwdAbs = await deps.guard.resolve(body.cwd ?? '');
     if (!(await fs.stat(cwdAbs)).isDirectory()) throw new HttpError(400, 'cwd is not a folder');
     const cwdRel = deps.guard.toRel(cwdAbs);
@@ -104,6 +118,8 @@ export function registerExecRoute(app: FastifyInstance, deps: ExecDeps) {
     } catch (err) {
       throw new HttpError(429, (err as Error).message); // too many terminals
     }
+    const run = { id, cancelled: false };
+    if (body.runId) byRunId.set(body.runId, run);
     deps.announce();
     const timer = setTimeout(() => {
       timedOut = true;
@@ -115,9 +131,11 @@ export function registerExecRoute(app: FastifyInstance, deps: ExecDeps) {
       exitCode = await exited;
     } finally {
       clearTimeout(timer);
+      if (body.runId) byRunId.delete(body.runId);
     }
+    const cancelled = run.cancelled && !timedOut;
     // Closed from a terminal tab: the terminal is gone from the list, not merely stopped.
-    const killed = !timedOut && !deps.terminals.list().some((t) => t.id === id);
+    const killed = !timedOut && (cancelled || !deps.terminals.list().some((t) => t.id === id));
     const result: ExecResult = {
       terminalId: id,
       exitCode: timedOut || killed ? null : exitCode,

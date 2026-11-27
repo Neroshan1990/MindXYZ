@@ -1,8 +1,8 @@
 import { create } from 'zustand';
 import type { FsEntry, MeResponse } from '@mindxyz/shared';
 
-export type MobileView = 'files' | 'editor' | 'terminal' | 'search';
-export type SidebarView = 'files' | 'search';
+export type MobileView = 'files' | 'editor' | 'terminal' | 'search' | 'agent';
+export type SidebarView = 'files' | 'search' | 'agent';
 
 export interface Tab {
   path: string;

@@ -1,0 +1,106 @@
+import Anthropic from '@anthropic-ai/sdk';
+import type {
+  BetaMessageParam,
+  BetaToolUnion,
+} from '@anthropic-ai/sdk/resources/beta/messages/messages';
+import {
+  ProviderError,
+  type ContentBlock,
+  type Provider,
+  type TurnHandlers,
+  type TurnRequest,
+  type TurnResult,
+} from './provider';
+
+/**
+ * Claude through the Anthropic API (streaming Messages, beta namespace for two features):
+ * - server-side-fallback: a request a safety classifier declines is re-run on another model
+ *   instead of failing (fallbacks: 'default').
+ * - thinking-display-updates: Claude's short notes between tool calls come back as readable
+ *   progress updates while its reasoning stays hidden.
+ * The system prompt and the tool list never change within a session and history is only ever
+ * appended to, so the prompt cache keeps working and earlier thinking stays valid.
+ */
+const BETAS = ['server-side-fallback-2026-07-01', 'thinking-display-updates-2026-08-18'];
+
+export class AnthropicProvider implements Provider {
+  private readonly client: Anthropic;
+
+  constructor(apiKey: string) {
+    this.client = new Anthropic({ apiKey, maxRetries: 3 });
+  }
+
+  async turn(req: TurnRequest, h: TurnHandlers): Promise<TurnResult> {
+    const tools: BetaToolUnion[] = req.tools.map((t) => ({
+      name: t.name,
+      description: t.description,
+      input_schema: t.input_schema as { type: 'object'; [k: string]: unknown },
+      // Inputs (whole files) stream as they are written; the registry validates each one.
+      eager_input_streaming: true,
+    }));
+    const stream = this.client.beta.messages.stream(
+      {
+        model: req.model,
+        max_tokens: req.maxTokens,
+        system: [{ type: 'text', text: req.system, cache_control: { type: 'ephemeral' } }],
+        tools,
+        messages: req.messages as BetaMessageParam[],
+        thinking: { type: 'adaptive', display: 'updates' },
+        output_config: { effort: req.effort },
+        // Also cache the conversation so far: each request re-reads it at the cache-read rate.
+        cache_control: { type: 'ephemeral' },
+        fallbacks: 'default',
+        betas: BETAS,
+      },
+      { signal: h.signal },
+    );
+    stream.on('text', (delta) => h.onText(delta));
+    stream.on('thinking', (delta) => h.onNote(delta));
+    try {
+      const msg = await stream.finalMessage();
+      return {
+        content: msg.content as unknown as ContentBlock[],
+        stopReason: msg.stop_reason,
+        usage: msg.usage,
+        model: msg.model,
+        ...(msg.stop_reason === 'refusal'
+          ? {
+              refusal: {
+                category: msg.stop_details?.category ?? null,
+                explanation: msg.stop_details?.explanation ?? null,
+              },
+            }
+          : {}),
+      };
+    } catch (err) {
+      throw toProviderError(err);
+    }
+  }
+}
+
+export function toProviderError(err: unknown): ProviderError {
+  if (err instanceof Anthropic.APIUserAbortError) return new ProviderError('Stopped', 'aborted');
+  if (err instanceof Anthropic.APIConnectionError) {
+    return new ProviderError(`Could not reach the Anthropic API: ${err.message}`, 'retry');
+  }
+  if (err instanceof Anthropic.AuthenticationError) {
+    return new ProviderError(
+      'The Anthropic API refused the key (401). Check ANTHROPIC_API_KEY in Settings → API keys.',
+      'fatal',
+    );
+  }
+  if (err instanceof Anthropic.PermissionDeniedError) {
+    return new ProviderError(`The key may not use this model (403): ${err.message}`, 'fatal');
+  }
+  if (err instanceof Anthropic.RateLimitError) {
+    return new ProviderError(
+      'The Anthropic API is rate limiting this key (429), even after retries. Wait a minute and try again.',
+      'fatal',
+    );
+  }
+  if (err instanceof Anthropic.APIError) {
+    return new ProviderError(`Anthropic API error ${err.status ?? ''}: ${err.message}`, 'fatal');
+  }
+  // Not an API error: tool input JSON that could not be parsed at all, or a stream cut off.
+  return new ProviderError(`The response could not be read: ${(err as Error).message}`, 'retry');
+}

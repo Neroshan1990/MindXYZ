@@ -30,6 +30,7 @@ export const runCommand = defineTool({
       command,
       cwd,
       timeoutSec,
+      ...(ctx.runId ? { runId: ctx.runId } : {}),
     });
     const status = r.timedOut
       ? `[stopped after ${timeoutSec} s: timed out]`

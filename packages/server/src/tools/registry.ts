@@ -5,7 +5,7 @@ import type { WorkspaceClient } from './workspaceClient';
 
 /**
  * The tool registry: one list of tools for every AI client. MCP (/mcp) exposes it to outside
- * clients; the built-in agent (Phase 10) will call callTool directly. Either way each call is
+ * clients; the built-in agent (src/agent) calls ToolRegistry.call directly. Either way each call is
  * checked against the caller's scopes, validated, and written to the audit log.
  */
 
@@ -16,6 +16,11 @@ export interface ToolContext {
   actor: AuditActor;
   ip: string;
   audit: AuditLog;
+  /**
+   * Set by the agent for one tool call: a command started with it can be stopped early
+   * (POST /api/exec/cancel), which the agent's Stop does.
+   */
+  runId?: string;
 }
 
 export interface ToolResult {
