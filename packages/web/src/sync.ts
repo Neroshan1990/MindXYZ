@@ -1,8 +1,8 @@
 import type { ClientMessage, ServerMessage } from '@mindxyz/shared';
 import { ReconnectingSocket, wsUrl, type ConnectionStatus } from './api/ws';
-import { checkDisk } from './editor/session';
+import { checkDisk, openAt } from './editor/session';
 import { loadDir, pruneDir, refreshVisible, visibleDirs } from './explorer/tree';
-import { findTab, getState, parentOf, useStore } from './store';
+import { findTab, getState, notify, parentOf, useStore } from './store';
 import { create } from 'zustand';
 
 /** Live connection status for the top bar. */
@@ -123,6 +123,11 @@ export function startSync() {
   });
   const offFs = socket.on('fs:changed', onFsChanged);
   const offWatchError = socket.on('fs:watch-error', onWatchError);
+  // An AI client (ui scope) points the user at a file.
+  const offUiOpen = socket.on('ui:open', (msg) => {
+    void openAt(msg.path, { line: msg.line ?? 1, from: 0, to: 0 });
+    notify(`An AI client opened ${msg.path}${msg.line ? `:${msg.line}` : ''}`);
+  });
   const offAny = socket.onAny((msg) => messageListeners.forEach((l) => l(msg)));
   const offStore = useStore.subscribe((s, prev) => {
     if (s.expanded !== prev.expanded || s.tabs !== prev.tabs) syncWatch();
@@ -134,6 +139,7 @@ export function startSync() {
     offStatus();
     offFs();
     offWatchError();
+    offUiOpen();
     offAny();
     offStore();
     s.close();

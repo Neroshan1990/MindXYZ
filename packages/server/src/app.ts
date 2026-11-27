@@ -1,15 +1,20 @@
-import { existsSync } from 'node:fs';
+import { createReadStream, existsSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import Fastify, { type FastifyInstance } from 'fastify';
 import helmet from '@fastify/helmet';
 import fastifyStatic from '@fastify/static';
 import type { HealthResponse, HostInfo } from '@mindxyz/shared';
 import { AuditLog, registerAudit } from './audit';
 import { registerAuth } from './auth';
+import { TokenStore, registerTokenRoutes } from './auth/tokens';
 import type { Config } from './config';
-import { errorHandler } from './http';
+import { HttpError, errorHandler } from './http';
+import { registerMcpEndpoint } from './mcp/endpoint';
 import { hostGet, registerHostProxy } from './proxy';
 import { SecretStore, registerSecretRoutes } from './secrets';
+import { createToolRegistry } from './tools';
+import { hostWorkspaceClient, inProcessWorkspaceClient } from './tools/workspaceClient';
 import { registerWebsocket, registerWorkspace } from './workspace';
 import pkg from '../package.json' with { type: 'json' };
 
@@ -80,10 +85,13 @@ export async function buildApp(config: Config, opts: AppOptions = {}): Promise<F
 
   const warn = (msg: string) => app.log.warn(msg);
   // Before the workspace routes and the proxy, so changes made through them are logged.
-  registerAudit(app, new AuditLog(config.dataDir, warn));
+  const auditLog = new AuditLog(config.dataDir, warn);
+  registerAudit(app, auditLog);
   registerSecretRoutes(app, new SecretStore(config.dataDir, warn), {
     isolated: socketPath !== null,
   });
+  const tokens = new TokenStore(config.dataDir, warn);
+  registerTokenRoutes(app, tokens);
 
   // Health checks (Docker, install.sh, monitors) poll this often; keep them out of the info log.
   app.get('/api/health', { logLevel: 'warn' }, async (): Promise<HealthResponse> => {
@@ -113,6 +121,26 @@ export async function buildApp(config: Config, opts: AppOptions = {}): Promise<F
       for (const client of app.websocketServer.clients) client.close(4001, 'Signed out');
     });
   }
+
+  // AI clients (MCP), with access tokens. Their tools reach the workspace the way the proxy does.
+  await registerMcpEndpoint(app, {
+    registry: createToolRegistry(),
+    tokens,
+    workspace: socketPath ? hostWorkspaceClient(socketPath) : inProcessWorkspaceClient(app),
+    audit: auditLog,
+    version: pkg.version,
+  });
+  // The stdio bridge for clients that only start local programs (Claude Desktop). Public: it is
+  // the same open-source file for everyone and holds no secret.
+  const bridge = path.join(path.dirname(fileURLToPath(import.meta.url)), 'mcp-stdio.cjs');
+  app.get('/mindxyz-mcp.cjs', async (_req, reply) => {
+    if (!existsSync(bridge)) throw new HttpError(404, 'Not built: run "pnpm build"');
+    return reply
+      .type('text/javascript; charset=utf-8')
+      .header('content-disposition', 'attachment; filename="mindxyz-mcp.cjs"')
+      .header('cache-control', 'no-cache')
+      .send(createReadStream(bridge));
+  });
 
   const hasWebBuild = existsSync(path.join(config.webDist, 'index.html'));
   if (hasWebBuild) {

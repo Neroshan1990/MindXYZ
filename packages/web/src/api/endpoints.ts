@@ -1,6 +1,9 @@
 import type {
   AuditResponse,
   CreateRequest,
+  CreateTokenRequest,
+  CreateTokenResponse,
+  TokensResponse,
   FileContent,
   FileSearchResponse,
   FsEntry,
@@ -79,4 +82,10 @@ export const api = {
   deleteSecret: (name: string) =>
     apiSend<{ ok: true }>('DELETE', `/api/secrets/${encodeURIComponent(name)}`),
   audit: (limit = 50) => apiGet<AuditResponse>(`/api/audit?limit=${limit}`),
+
+  tokens: () => apiGet<TokensResponse>('/api/tokens'),
+  createToken: (body: CreateTokenRequest) =>
+    apiSend<CreateTokenResponse>('POST', '/api/tokens', body),
+  revokeToken: (id: string) =>
+    apiSend<{ ok: true }>('DELETE', `/api/tokens/${encodeURIComponent(id)}`),
 };

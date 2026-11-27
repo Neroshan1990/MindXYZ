@@ -32,8 +32,9 @@ jobs:
       - run: pnpm format:check
       - run: pnpm typecheck
       - run: pnpm lint
-      - run: pnpm test
+      # Build first: the stdio bridge test runs the built dist/mcp-stdio.cjs.
       - run: pnpm build
+      - run: pnpm test
       - name: Browser for the Playwright tests
         run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test:e2e

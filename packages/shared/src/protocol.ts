@@ -60,6 +60,12 @@ export const ServerMessage = z.discriminatedUnion('type', [
    * will not arrive, so the client should poll what is on screen instead.
    */
   z.object({ type: z.literal('fs:watch-error'), code: z.string(), message: z.string() }),
+  /** A tool (an AI client with the ui scope) asks the open IDE to show a file, at a line. */
+  z.object({
+    type: z.literal('ui:open'),
+    path: z.string(),
+    line: z.number().int().min(1).optional(),
+  }),
 
   /** Full terminal list; sent on request and to every client whenever it changes. */
   z.object({ type: z.literal('term:sessions'), sessions: z.array(TerminalInfo) }),

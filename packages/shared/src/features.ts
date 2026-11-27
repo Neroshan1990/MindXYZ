@@ -106,6 +106,21 @@ export interface GitFileResponse {
   tooLarge: boolean;
 }
 
+/** GET /api/git/diff: uncommitted changes as a unified diff, with workspace-relative paths. */
+export interface GitDiffResponse {
+  /** False when nothing under the path is in a git repository. */
+  repo: boolean;
+  diff: string;
+  truncated: boolean;
+}
+
+/** POST /api/ui/open: show a file in every open IDE tab. */
+export const UiOpenRequest = z.object({
+  path: z.string().min(1).max(4096),
+  line: z.number().int().min(1).optional(),
+});
+export type UiOpenRequest = z.infer<typeof UiOpenRequest>;
+
 // ---------------------------------------------------------------- exec
 
 /**

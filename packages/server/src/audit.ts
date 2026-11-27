@@ -4,6 +4,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { AuditEntry, AuditResponse } from '@mindxyz/shared';
 import { parseInput } from './http';
+import { isInternalRequest } from './internal';
 
 /**
  * Response header a route uses to say what it changed (file paths, the command run). The server
@@ -22,10 +23,13 @@ function clip(value: unknown): unknown {
   return value;
 }
 
+/** Long strings and lists shortened, so one entry stays small. */
+export const clipDetail = (detail: Record<string, unknown>) =>
+  Object.fromEntries(Object.entries(detail).map(([k, v]) => [k, clip(v)]));
+
 /** Called by routes: record what this request changed. */
 export function setAuditDetail(reply: FastifyReply, detail: Record<string, unknown>) {
-  const clipped = Object.fromEntries(Object.entries(detail).map(([k, v]) => [k, clip(v)]));
-  reply.header(AUDIT_HEADER, Buffer.from(JSON.stringify(clipped)).toString('base64url'));
+  reply.header(AUDIT_HEADER, Buffer.from(JSON.stringify(clipDetail(detail))).toString('base64url'));
 }
 
 export function decodeAuditDetail(value: unknown): Record<string, unknown> | undefined {
@@ -160,6 +164,8 @@ export function registerAudit(app: FastifyInstance, log: AuditLog) {
   app.addHook('onResponse', async (req, reply) => {
     const url = req.url.split('?')[0] ?? '';
     if (READ_METHODS.has(req.method) || !url.startsWith('/api/')) return;
+    // A tool's own request in single-process mode: the tool call is logged instead.
+    if (isInternalRequest(req.headers)) return;
     const detail = details.get(req);
     await log.record({
       ts: new Date().toISOString(),
@@ -168,6 +174,7 @@ export function registerAudit(app: FastifyInstance, log: AuditLog) {
       path: url,
       status: reply.statusCode,
       ms: Math.round(reply.elapsedTime),
+      actor: { kind: 'browser' },
       ...(detail ? { detail } : {}),
     });
   });

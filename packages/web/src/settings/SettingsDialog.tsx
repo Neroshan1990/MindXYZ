@@ -4,6 +4,7 @@ import { api } from '../api/endpoints';
 import { resetSettings, updateSettings, useSettings, type Settings } from '../settings';
 import { setState, useStore } from '../store';
 import { registerOverlay } from '../ui/overlays';
+import { McpSection } from './McpSection';
 import { ActivitySection, SecretsSection } from './ServerSections';
 
 const useOpen = create<{ open: boolean }>()(() => ({ open: false }));
@@ -155,6 +156,7 @@ export function SettingsDialog() {
         </p>
         <SignOutOthers />
         <SecretsSection />
+        <McpSection />
         <ActivitySection />
         <div className="dialog-actions">
           <button className="btn" onClick={resetSettings}>

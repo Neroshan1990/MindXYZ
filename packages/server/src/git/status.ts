@@ -4,6 +4,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import {
   MAX_TEXT_FILE_BYTES,
+  type GitDiffResponse,
   type GitFileResponse,
   type GitStatusCode,
   type GitStatusResponse,
@@ -111,6 +112,60 @@ export async function gitStatus(guard: PathGuard): Promise<GitStatusResponse> {
     repos,
     files,
   };
+}
+
+const MAX_DIFF_BYTES = 256 * 1024;
+
+/**
+ * Unified diff of uncommitted changes (against the last commit) for a file, or for a folder: the
+ * repository containing it, or each top-level repository in a folder of projects. Paths in the
+ * diff are workspace-relative. Untracked files are not included (git status lists them).
+ */
+export async function gitDiff(guard: PathGuard, rel: string): Promise<GitDiffResponse> {
+  const abs = await guard.resolve(rel);
+  const st = await fs.stat(abs);
+  let targets: { cwd: string; pathspec: string }[];
+  if (st.isFile()) {
+    targets = [{ cwd: path.dirname(abs), pathspec: path.basename(abs) }];
+  } else {
+    const own = await repoTop(abs);
+    targets = own
+      ? [{ cwd: abs, pathspec: '.' }]
+      : (await childRepos(abs)).map((d) => ({ cwd: d, pathspec: '.' }));
+  }
+
+  let diff = '';
+  let repo = false;
+  for (const t of targets) {
+    if (!(await repoTop(t.cwd))) continue;
+    repo = true;
+    const relDir = guard.toRel(t.cwd);
+    const prefix = relDir ? `${relDir}/` : '';
+    const out = await run(
+      'git',
+      [
+        '-c',
+        'core.quotepath=false',
+        'diff',
+        'HEAD',
+        '--no-color',
+        '--no-ext-diff',
+        '--relative',
+        `--src-prefix=a/${prefix}`,
+        `--dst-prefix=b/${prefix}`,
+        '--',
+        t.pathspec,
+      ],
+      gitOpts(t.cwd),
+    ).then(
+      (r) => r.stdout,
+      () => '', // no commits yet
+    );
+    diff += out;
+    if (diff.length > MAX_DIFF_BYTES) break;
+  }
+  const truncated = diff.length > MAX_DIFF_BYTES;
+  return { repo, diff: truncated ? diff.slice(0, MAX_DIFF_BYTES) : diff, truncated };
 }
 
 /** A file as it is in the last commit of its repository (for "compare with last commit"). */

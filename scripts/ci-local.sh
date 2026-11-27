@@ -12,8 +12,8 @@ step() { printf '\n=== %s\n' "$*"; }
 step format;     pnpm -s format:check
 step typecheck;  pnpm -s typecheck
 step lint;       pnpm -s lint
+step build;      pnpm -s build   # first: the bridge test runs dist/mcp-stdio.cjs
 step test;       pnpm -s test
-step build;      pnpm -s build
 step e2e;        pnpm -s test:e2e
 if command -v shellcheck >/dev/null; then
   step shellcheck; shellcheck -S warning deploy/install.sh scripts/*.sh

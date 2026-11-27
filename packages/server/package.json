@@ -18,6 +18,8 @@
     "@fastify/rate-limit": "^11.2.2",
     "@fastify/static": "^10.1.8",
     "@fastify/websocket": "^11.3.6",
+    "@modelcontextprotocol/node": "2.1.2",
+    "@modelcontextprotocol/server": "2.4.0",
     "@node-rs/argon2": "^2.2.2",
     "chokidar": "^6.0.0",
     "fastify": "^5.12.8",
@@ -27,6 +29,7 @@
   },
   "devDependencies": {
     "@mindxyz/shared": "workspace:*",
+    "@modelcontextprotocol/client": "2.4.0",
     "@types/ws": "^8.18.2",
     "tsup": "^9.0.0",
     "tsx": "^4.23.15"

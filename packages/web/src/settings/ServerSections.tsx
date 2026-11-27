@@ -158,8 +158,15 @@ export function ActivitySection() {
           {entries.map((e, i) => (
             <li key={`${e.ts}-${i}`} className={e.status >= 400 ? 'failed' : ''}>
               <span className="muted-text">{dateTime(e.ts)}</span>
+              {e.actor?.kind === 'token' && (
+                <span className="chip" title="An AI client with an access token">
+                  {e.actor.name}
+                </span>
+              )}
               <code>
-                {e.method} {e.path.replace(/^\/api\//, '')}
+                {e.method === 'TOOL'
+                  ? e.path.replace(/^tool\//, '')
+                  : `${e.method} ${e.path.replace(/^\/api\//, '')}`}
               </code>
               <span className="audit-detail">{describe(e)}</span>
               {e.status >= 400 && <span className="error">{e.status}</span>}

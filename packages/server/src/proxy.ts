@@ -66,6 +66,53 @@ export function hostGet<T>(socketPath: string, path: string, timeoutMs = 2000): 
   });
 }
 
+/**
+ * One request to the host's workspace routes, for the server's own use (the tool registry). The
+ * host trusts its socket, so no cookie is involved. The body is JSON; the answer is parsed as JSON
+ * when it is, else returned as text.
+ */
+export function hostRequest(
+  socketPath: string,
+  method: string,
+  path: string,
+  body?: unknown,
+  timeoutMs = 15 * 60 * 1000,
+): Promise<{ status: number; body: unknown }> {
+  return new Promise((resolve, reject) => {
+    const payload = body === undefined ? undefined : Buffer.from(JSON.stringify(body));
+    const req = http.request(
+      {
+        socketPath,
+        method,
+        path,
+        timeout: timeoutMs,
+        headers: payload
+          ? { 'content-type': 'application/json', 'content-length': payload.length }
+          : {},
+      },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (c: Buffer) => chunks.push(c));
+        res.on('end', () => {
+          const text = Buffer.concat(chunks).toString('utf8');
+          let parsed: unknown = text;
+          if (String(res.headers['content-type']).includes('json')) {
+            try {
+              parsed = JSON.parse(text);
+            } catch {
+              /* keep the text */
+            }
+          }
+          resolve({ status: res.statusCode ?? 502, body: parsed });
+        });
+      },
+    );
+    req.on('timeout', () => req.destroy(new Error('The workspace host did not answer in time')));
+    req.on('error', reject);
+    req.end(payload);
+  });
+}
+
 const STATUS_TEXT: Record<number, string> = {
   401: 'Unauthorized',
   403: 'Forbidden',

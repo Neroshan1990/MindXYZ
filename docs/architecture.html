@@ -238,7 +238,7 @@ ol.phases > li { background: var(--surface); border: 1px solid var(--line); bord
   <a href="#packages"><span class="num">04</span>Packages</a>
   <a href="#stack"><span class="num">05</span>Tech stack</a>
   <a href="#running"><span class="num">06</span>Running it</a>
-  <a href="#history"><span class="num">07</span>Phases 1–8</a>
+  <a href="#history"><span class="num">07</span>Phases 1–9</a>
   <a href="#flows"><span class="num">08</span>Flows</a>
   <a href="#protocol"><span class="num">09</span>WebSocket protocol</a>
   <a href="#api"><span class="num">10</span>REST API</a>
@@ -255,10 +255,10 @@ ol.phases > li { background: var(--surface); border: 1px solid var(--line); bord
   <h1>MindXYZ architecture</h1>
   <p class="lede">MindXYZ is a code editor that lives on a server and opens in a web browser. You get a file explorer, an editor with syntax highlighting and real terminals, on a desktop or a phone. It is built for one owner. This page is written for someone new to the project: it explains every part, why each choice was made, and how the project got here in eight phases.</p>
   <div class="facts">
-    <div class="fact"><b>8 of 12</b><span>phases done; the AI agent (9–12) is next</span></div>
+    <div class="fact"><b>9 of 12</b><span>phases done; an MCP server now, the built-in agent (10–12) next</span></div>
     <div class="fact"><b>3</b><span>packages: shared, server, web</span></div>
-    <div class="fact"><b>198</b><span>unit &amp; integration tests, 22 files</span></div>
-    <div class="fact"><b>11</b><span>Playwright browser tests in CI, after 57 earlier Edge checks</span></div>
+    <div class="fact"><b>219</b><span>unit &amp; integration tests, 24 files</span></div>
+    <div class="fact"><b>13</b><span>Playwright browser tests in CI, after 57 earlier Edge checks</span></div>
     <div class="fact"><b>3</b><span>ways to run it: dev, Docker + Caddy, systemd</span></div>
     <div class="fact"><b>160 KB</b><span>app chunk; libraries cached apart</span></div>
   </div>
@@ -269,7 +269,7 @@ ol.phases > li { background: var(--surface); border: 1px solid var(--line); bord
   <div class="guide">
     <a href="#glossary"><b>New to web servers?</b><span>Start with the words to know.</span></a>
     <a href="#stack"><b>Want the tools?</b><span>Tech stack: what each one is and why.</span></a>
-    <a href="#history"><b>Want the story?</b><span>Phases 1–8, with every change and its reason.</span></a>
+    <a href="#history"><b>Want the story?</b><span>Phases 1–9, with every change and its reason.</span></a>
     <a href="#running"><b>Want to run it?</b><span>Commands for dev, local Docker and servers.</span></a>
   </div>
 </section>
@@ -529,6 +529,7 @@ ol.phases > li { background: var(--surface); border: 1px solid var(--line); bord
         <tr><td>Server bundle</td><td>tsup <span class="mono">9.0</span> (dev: tsx <span class="mono">4.23</span> watch)</td><td>tsup bundles TypeScript for Node; tsx runs it directly in dev.</td><td>Bundles the shared package in, so production needs no build tools. Since Phase 6 it also builds <code>dist/hash-password.js</code>, because production has no tsx; since Phase 8, <code>dist/host.js</code>, the workspace host. node-pty stays external because it is native.</td></tr>
         <tr><td>Quality</td><td>ESLint <span class="mono">10.14</span> · Prettier <span class="mono">3.9</span> · Vitest <span class="mono">5.1</span></td><td>Linting, formatting and tests.</td><td>One <code>vitest run</code> covers all three packages; server tests start real Fastify instances, PTYs and sockets.</td></tr>
         <tr><td>Browser tests</td><td>Playwright <span class="mono">1.65</span> (Chromium), earlier headless Edge</td><td>Driving a real browser from a script.</td><td>The plan named Playwright; Phases 4 and 5 drove the Windows Edge from PowerShell instead, and those scripts were never committed. Phase 8 brought in Playwright as committed tests CI can run, at desktop and Pixel 7 sizes.</td></tr>
+        <tr><td>MCP</td><td><code>@modelcontextprotocol/server</code> <span class="mono">2.4</span> · <code>/node</code> <span class="mono">2.1</span> · <code>/client</code> <span class="mono">2.4</span></td><td>The official TypeScript SDK for the Model Context Protocol.</td><td>The split v2 packages: the server side is light and uses our zod 4. <code>NodeStreamableHTTPServerTransport</code> serves <code>/mcp</code> behind Fastify's <code>reply.hijack()</code>; the client package is bundled only into the stdio bridge and used by tests.</td></tr>
         <tr><td>CI</td><td>GitHub Actions · <code>scripts/ci-local.sh</code></td><td>Runs every check on each push.</td><td>Two jobs: code (format, types, lint, Vitest, build, Playwright) and deploy (shellcheck, image build and smoke test). The local script runs the same steps until the repo has a remote.</td></tr>
         <tr><td>Container</td><td>Docker <span class="mono">29</span> · Compose <span class="mono">2.40</span> · <code>node:26-bookworm-slim</code> · tini</td><td>Packages the app and its tools into an image.</td><td>One image, two containers: <code>mindxyz</code> (the server, with the secrets) and <code>workspace</code> (terminals as uid 1000 with git, ripgrep, pnpm and build tools, no secrets). tini runs as PID 1 so the shells' finished child processes get cleaned up; Phase 8 removed Compose's <code>init: true</code>, which had pushed tini off PID 1. Ubuntu's <code>docker.io</code> lacks buildx, so builds fall back to <code>DOCKER_BUILDKIT=0</code>.</td></tr>
         <tr><td>HTTPS proxy</td><td>Caddy <span class="mono">2</span> (compose), Caddy or nginx examples for hosts</td><td>A web server that gets certificates by itself.</td><td>Automatic HTTPS, proxies WebSockets, and keeps the <code>Host</code> header the Origin check needs. For <code>localhost</code> it uses its own local certificate authority.</td></tr>
@@ -579,8 +580,8 @@ sudo ./deploy/install.sh --install-deps</pre>
     <table>
       <thead><tr><th>Command</th><th>What it does</th></tr></thead>
       <tbody>
-        <tr><td class="mono">pnpm test</td><td>Runs all 198 Vitest tests across the three packages.</td></tr>
-        <tr><td class="mono">pnpm test:e2e</td><td>Runs the 11 Playwright browser tests against the build, with a separate workspace host like a deployment.</td></tr>
+        <tr><td class="mono">pnpm test</td><td>Runs all 219 Vitest tests across the three packages.</td></tr>
+        <tr><td class="mono">pnpm test:e2e</td><td>Runs the 13 Playwright browser tests against the build, with a separate workspace host like a deployment.</td></tr>
         <tr><td class="mono">scripts/ci-local.sh</td><td>Every CI check in order; <code>--docker</code> adds the image build. CI runs the same on GitHub.</td></tr>
         <tr><td class="mono">pnpm typecheck</td><td>Checks types in every package and in <code>e2e/</code> with <code>tsc</code>.</td></tr>
         <tr><td class="mono">pnpm lint · pnpm format</td><td>ESLint and Prettier.</td></tr>
@@ -614,10 +615,10 @@ sudo ./deploy/install.sh --install-deps</pre>
 
 <!-- 07 -->
 <section id="history">
-  <h2><span class="num">07</span>Phases 1–8</h2>
-  <p>MindXYZ was built in phases, each one usable and tested before the next began. The first plan set six phases. Phase 7 was added afterwards to run the deploy stack locally. Phase 8 is the first phase of the AI agent plan: it fixed the eight findings of the architecture review (R1–R8), then laid the groundwork the agent needs (part 2). For each phase: what it set out to do, what was built, why it was built that way, what changed from the plan, and what testing caught.</p>
+  <h2><span class="num">07</span>Phases 1–9</h2>
+  <p>MindXYZ was built in phases, each one usable and tested before the next began. The first plan set six phases. Phase 7 was added afterwards to run the deploy stack locally. Phase 8 is the first phase of the AI agent plan: it fixed the eight findings of the architecture review (R1–R8), then laid the groundwork the agent needs (part 2). Phase 9 put that groundwork behind the Model Context Protocol for outside AI clients. For each phase: what it set out to do, what was built, why it was built that way, what changed from the plan, and what testing caught.</p>
   <figure>
-    <div class="growth" role="img" aria-label="Automated tests after each phase: 21, 86, 103, 132, 141, 145, 145, 198.">
+    <div class="growth" role="img" aria-label="Automated tests after each phase: 21, 86, 103, 132, 141, 145, 145, 198, 219.">
       <div><b>21</b><i style="height:15px"></i><span>P1</span></div>
       <div><b>86</b><i style="height:63px"></i><span>P2</span></div>
       <div><b>103</b><i style="height:75px"></i><span>P3</span></div>
@@ -626,8 +627,9 @@ sudo ./deploy/install.sh --install-deps</pre>
       <div><b>145</b><i style="height:105px"></i><span>P6</span></div>
       <div><b>145</b><i style="height:105px"></i><span>P7</span></div>
       <div><b>198</b><i style="height:144px"></i><span>P8</span></div>
+      <div><b>219</b><i style="height:159px"></i><span>P9</span></div>
     </div>
-    <figcaption>Unit and integration tests passing at the end of each phase. Browser checks came on top: 25 in Phase 4, 27 more in Phase 5 (scripted Edge, run by hand), deploy checks through Docker and install.sh in Phases 6 to 8, and 11 Playwright tests that CI runs since Phase 8. Phase 7 changed no app code, so the count stayed at 145; Phase 8 added 53 (20 for the review fixes, 33 for part 2).</figcaption>
+    <figcaption>Unit and integration tests passing at the end of each phase. Browser checks came on top: 25 in Phase 4, 27 more in Phase 5 (scripted Edge, run by hand), deploy checks through Docker and install.sh in Phases 6 to 8, and 11 Playwright tests that CI runs since Phase 8. Phase 7 changed no app code, so the count stayed at 145; Phase 8 added 53 (20 for the review fixes, 33 for part 2); Phase 9 added 21, plus 2 Playwright tests.</figcaption>
   </figure>
 
   <ol class="phases">
@@ -892,6 +894,33 @@ sudo ./deploy/install.sh --install-deps</pre>
         </ul></div>
       </div>
     </li>
+
+    <li id="phase-9">
+      <div class="ph-head"><span class="ph-num">Phase 9</span><h3>MCP server: AI clients with scoped, revocable tokens</h3><span class="ph-meta">219 tests · 21 new · 13 browser tests · 13 live checks</span></div>
+      <p class="ph-goal">Goal: let outside AI clients such as Claude Code work in the workspace through the Model Context Protocol, without ever reaching more than their token allows, and build the tool registry the built-in agent (Phase 10) will use. Chosen with the owner: access tokens now, OAuth (for claude.ai connectors) later.</p>
+      <div class="ph-grid">
+        <div><h4>Built</h4><ul>
+          <li><b>Tool registry</b> (<code>src/tools/</code>): 13 tools in four scopes. <em>Read:</em> <code>list_files</code>, <code>read_file</code> (numbered lines, pages, etag), <code>find_files</code>, <code>search_text</code>, <code>git_status</code>, <code>git_diff</code>. <em>Edit:</em> <code>write_file</code>, <code>edit_file</code>, <code>create_folder</code>, <code>move</code>, <code>delete</code>. <em>Run commands:</em> <code>run_command</code>. <em>Show in IDE:</em> <code>open_in_editor</code>. Each call is checked against the scopes, validated and audited.</li>
+          <li><b><code>POST /mcp</code></b>: Streamable HTTP, stateless, with the MCP TypeScript SDK 2.4 (<code>@modelcontextprotocol/server</code> + <code>/node</code>). Bearer tokens only; same-origin check; 20 failed attempts per IP per minute.</li>
+          <li><b>Access tokens</b> (<code>tokens.json</code>, hashes only): created, listed and revoked in <em>Settings → AI clients (MCP)</em>, shown once with ready-to-paste Claude Code and Claude Desktop setup. 90-day default expiry.</li>
+          <li><b>Stdio bridge</b> <code>mindxyz-mcp.cjs</code>: one self-contained file, downloadable from the server, for clients that only start local programs.</li>
+          <li><b>New host routes:</b> <code>GET /api/git/diff</code> (workspace-relative unified diff) and <code>POST /api/ui/open</code>, which sends <code>ui:open</code> to every open tab.</li>
+          <li><b>Audit actor:</b> each entry says who acted, the browser or which token; <em>Recent activity</em> shows the token's name.</li>
+        </ul></div>
+        <div><h4>Why this way</h4><ul>
+          <li><b>Tools live in the server, not the host:</b> next to the tokens, the audit log and (Phase 10) the model API keys. They reach the workspace through the same routes as the browser: over the host socket in split mode, by an in-process request otherwise.</li>
+          <li><b>One registry, thin MCP adapter:</b> the agent will call the registry directly, with no protocol in between, and still get the same scope checks and audit.</li>
+          <li><b>Stateless endpoint:</b> no session table to leak or expire; the token is checked on every request, so revoking is instant.</li>
+          <li><b>Etag-guarded writes:</b> <code>write_file</code> cannot replace a file the model has not read, and <code>edit_file</code> writes against the version it read, so a user's save in between becomes a conflict, not a loss.</li>
+          <li><b>Tokens never open <code>/api</code>, cookies never open <code>/mcp</code>:</b> a leaked token cannot create tokens or read keys, and a web page cannot drive the endpoint through the user's browser.</li>
+        </ul></div>
+        <div><h4>Verified</h4><ul>
+          <li>Vitest with the SDK client, in both modes: 401 for missing, malformed, cookie-only and revoked tokens; 403 for a foreign Origin; a read token lists only read tools and its write and command calls change nothing; etag and uniqueness errors; <code>fs:changed</code> and <code>ui:open</code> reach a WebSocket client; audit entries carry the token name and no contents; tokens stored as hashes, mode 600. The bridge passes the same calls over stdio.</li>
+          <li>Playwright: a token created in Settings is shown once, limited to its scope, and refused after Revoke; <code>open_in_editor</code> opens the file in the page with a notice.</li>
+          <li>Live through Caddy: 13 checks, including the bridge downloaded from the server over HTTPS, and <code>tokens.json</code> invisible from the workspace container.</li>
+        </ul></div>
+      </div>
+    </li>
   </ol>
 </section>
 
@@ -1081,6 +1110,7 @@ sudo ./deploy/install.sh --install-deps</pre>
         <tr><td>server → client</td><td class="mono">error</td><td class="mono">{message}</td><td>Invalid message or unknown terminal.</td></tr>
         <tr><td>server → client</td><td class="mono">fs:changed</td><td class="mono">{path, kind}</td><td>A watched folder changed. Changes made through the IDE's own routes go to every client, watched or not.</td></tr>
         <tr><td>server → client</td><td class="mono">fs:watch-error</td><td class="mono">{code, message}</td><td>Watching stopped (e.g. <code>ENOSPC</code>); the client polls instead.</td></tr>
+        <tr><td>server → client</td><td class="mono">ui:open</td><td class="mono">{path, line?}</td><td>An AI client (Show in IDE scope) points the user at a file; the tab opens it with a notice.</td></tr>
         <tr><td>server → client</td><td class="mono">term:sessions</td><td class="mono">{sessions[]}</td><td>Sent to every client whenever the list changes.</td></tr>
         <tr><td>server → client</td><td class="mono">term:created</td><td class="mono">{id, requestId?}</td><td>Lets the creating tab open the new terminal.</td></tr>
         <tr><td>server → client</td><td class="mono">term:data</td><td class="mono">{id, data, replay?}</td><td>Output, batched every 8 ms.</td></tr>
@@ -1093,7 +1123,7 @@ sudo ./deploy/install.sh --install-deps</pre>
 <!-- 07 -->
 <section id="api">
   <h2><span class="num">10</span>REST API</h2>
-  <p>Everything is under <code>/api</code>. The server answers <code>health</code>, <code>auth/*</code>, <code>secrets</code> and <code>audit</code> itself; in split mode it proxies every other route to the workspace host after the checks. Every request that changes something is written to the audit log. All routes need a session except <code>health</code> and <code>login</code>. Mutating requests also need <code>X-Requested-With: mindxyz</code> and a same-origin <code>Origin</code>. Error bodies are <code>{error}</code>; errno codes map to statuses (ENOENT → 404, EEXIST → 409).</p>
+  <p>Everything is under <code>/api</code>. The server answers <code>health</code>, <code>auth/*</code>, <code>secrets</code>, <code>tokens</code> and <code>audit</code> itself, and <code>/mcp</code> outside <code>/api</code>; in split mode it proxies every other route to the workspace host after the checks. Every request that changes something is written to the audit log. All routes need a session except <code>health</code> and <code>login</code>. Mutating requests also need <code>X-Requested-With: mindxyz</code> and a same-origin <code>Origin</code>. Error bodies are <code>{error}</code>; errno codes map to statuses (ENOENT → 404, EEXIST → 409).</p>
   <div class="table-wrap">
     <table>
       <thead><tr><th>Method</th><th>Route</th><th>Does</th><th>Notable responses</th></tr></thead>
@@ -1118,7 +1148,13 @@ sudo ./deploy/install.sh --install-deps</pre>
         <tr><td>POST</td><td class="mono">/api/exec</td><td>Runs {command, cwd?, timeoutSec?, maxOutputKb?} to completion in a visible terminal; returns exit code and plain output</td><td>200 {exitCode, timedOut, killed} · 429 too many terminals</td></tr>
         <tr><td>GET</td><td class="mono">/api/secrets</td><td>Stored key names, last four characters, dates; never values</td><td>200 {isolated, persistent}</td></tr>
         <tr><td>PUT · DELETE</td><td class="mono">/api/secrets/:NAME</td><td>Set {value} or remove a key (names like <code>ANTHROPIC_API_KEY</code>)</td><td>400 bad name · 404</td></tr>
-        <tr><td>GET</td><td class="mono">/api/audit?limit=</td><td>Latest audit entries, newest first</td><td>200</td></tr>
+        <tr><td>GET</td><td class="mono">/api/audit?limit=</td><td>Latest audit entries, newest first, with the actor (browser or token)</td><td>200</td></tr>
+        <tr><td>GET</td><td class="mono">/api/git/diff?path=</td><td>Uncommitted changes as a unified diff, workspace-relative paths</td><td>200 {repo, diff, truncated}</td></tr>
+        <tr><td>POST</td><td class="mono">/api/ui/open</td><td>Show {path, line?} in every open tab (<code>ui:open</code>)</td><td>200 {clients}</td></tr>
+        <tr><td>GET · POST</td><td class="mono">/api/tokens</td><td>List access tokens; create one {name, scopes, expiresInDays}: the token is returned once</td><td>400 · 409 at 50 tokens</td></tr>
+        <tr><td>DELETE</td><td class="mono">/api/tokens/:id</td><td>Revoke a token; its next request fails</td><td>404</td></tr>
+        <tr><td>POST</td><td class="mono">/mcp</td><td>MCP over Streamable HTTP, stateless. <code>Authorization: Bearer mxt_…</code> only; tools filtered by the token's scopes</td><td>401 · 403 foreign Origin · 429 · 405 for GET/DELETE</td></tr>
+        <tr><td>GET</td><td class="mono">/mindxyz-mcp.cjs</td><td>The stdio bridge for local-only MCP clients (public, no secrets)</td><td>404 if not built</td></tr>
         <tr><td>GET</td><td class="mono">/ws</td><td>WebSocket upgrade (session + Origin)</td><td>401 · 403</td></tr>
       </tbody>
     </table>
@@ -1148,6 +1184,9 @@ sudo ./deploy/install.sh --install-deps</pre>
         <tr><td>Provider API keys leaking</td><td>Kept by the server in <code>DATA_DIR/secrets.json</code> (mode 600, folder 700), out of the terminal user's reach in the deploy setups. The browser can set and remove keys, never read them back; a stolen session cannot read them either</td><td class="mono">secrets.ts</td></tr>
         <tr><td>Changes without a trace</td><td>Every change and login attempt is appended to <code>DATA_DIR/audit.jsonl</code> (mode 600) by the server, which terminals cannot write to. It holds paths, commands and key names, never contents, values or passwords</td><td class="mono">audit.ts · proxy.ts</td></tr>
         <tr><td>Commands run out of sight</td><td>The command runner starts each command in a terminal tab everyone sees and can stop, with a timeout and an output cap</td><td class="mono">exec.ts</td></tr>
+        <tr><td>AI client doing more than allowed</td><td>Access tokens carry scopes (read, edit, run commands, show in IDE); <code>tools/list</code> shows only allowed tools and every call is checked again. Tokens expire (90 days by default), are stored as SHA-256 hashes (mode 600), work only at <code>/mcp</code>, and stop working at once when revoked</td><td class="mono">auth/tokens.ts · tools/registry.ts</td></tr>
+        <tr><td>A web page driving <code>/mcp</code> (DNS rebinding)</td><td>Requests with a foreign <code>Origin</code> are refused; cookies are not accepted at <code>/mcp</code>; failed token checks are limited per IP</td><td class="mono">mcp/endpoint.ts</td></tr>
+        <tr><td>An AI client overwriting the user's work</td><td><code>write_file</code> needs the etag of what the model read; <code>edit_file</code> writes against the version it read. A save in between becomes a conflict error, and open editors show the change or the conflict banner</td><td class="mono">tools/fsTools.ts</td></tr>
         <tr><td>Agent command rules taken for security</td><td>Allow and deny rules for the coming agent are documented as guardrails only: matching command text is easy to get around. The boundaries are the separate terminal user, approvals, edit snapshots and limits</td><td class="mono">README</td></tr>
         <tr><td>rg flag injection</td><td>The query is passed with <code>-e</code>, after the options</td><td class="mono">search/routes.ts</td></tr>
         <tr><td>Private data in the browser cache</td><td>The service worker never handles <code>/api</code> or <code>/ws</code>; only hashed assets are long-cached</td><td class="mono">pwa/sw.js · app.ts</td></tr>
@@ -1189,7 +1228,7 @@ sudo ./deploy/install.sh --install-deps</pre>
 <section id="tests">
   <h2><span class="num">13</span>Test cases</h2>
   <p>There are four kinds of checks. <strong>Unit</strong> tests check one function on its own. <strong>Integration</strong> tests start real Fastify instances, PTYs and WebSockets and talk to them; both run with <code>pnpm test</code>. <strong>Browser</strong> tests: since Phase 8, Playwright (<code>e2e/</code>, run by CI) against a build with a separate workspace host; before that, scripted headless Edge over the DevTools protocol against the dev server and a production build on port 3100. <strong>Deploy</strong> checks run the built Docker stack through Caddy at <code>https://localhost</code>, <code>install.sh</code> without root into a temporary prefix, and (Phases 7 and 8) <code>scripts/docker-local.sh</code> against the long-running local stack.</p>
-  <p>Status is from the last runs on 2026-11-05 (Edge checks), 2026-11-26 (Phase 8 part 1 deploy checks) and 2026-11-27 (unit, integration, Playwright, live stack). The 198 count includes a table-driven language test that runs one case per file name. Phase 8 added 53 tests: "R…" marks those that cover a review finding, the "Split mode" group runs a real workspace host behind a unix socket, and the exec, keys and audit groups run in both modes.</p>
+  <p>Status is from the last runs on 2026-11-05 (Edge checks), 2026-11-26 (Phase 8 part 1 deploy checks) and 2026-11-27 (unit, integration, Playwright, live stack). The 219 count includes a table-driven language test that runs one case per file name. Phase 9 added 21: the token store, and the MCP endpoint through the SDK client in both modes, plus the stdio bridge. Phase 8 added 53 tests: "R…" marks those that cover a review finding, the "Split mode" group runs a real workspace host behind a unix socket, and the exec, keys and audit groups run in both modes.</p>
   <div class="controls">
     <label class="mono" for="test-filter">Filter</label>
     <input id="test-filter" type="search" placeholder="e.g. etag, symlink, terminal, offline">
@@ -1228,18 +1267,20 @@ sudo ./deploy/install.sh --install-deps</pre>
         <li>The real systemd install (as root, with the <code>mindxyz</code> and <code>mindxyz-srv</code> users) has not been run on this machine yet. <code>install.sh</code> was tested without root, where both processes run as one user, so the R2 separation there is proven only by the unit files and the Docker run.</li>
         <li>Upgrading restarts the workspace host, which ends running terminals; only server restarts keep them (R3).</li>
         <li>Development mode runs everything in one process, where terminals can read the server's secrets.</li>
-        <li>The audit log records HTTP changes; keystrokes typed into terminals are not recorded.</li>
+        <li>The audit log records HTTP changes and tool calls; keystrokes typed into terminals are not recorded.</li>
+        <li>MCP uses access tokens only: claude.ai custom connectors, which need OAuth, cannot connect yet.</li>
         <li>Ubuntu's <code>docker.io</code> package lacks <code>buildx</code>. <code>docker-local.sh</code> falls back to the legacy builder by itself; a plain <code>docker compose build</code> needs <code>docker-buildx</code> installed.</li>
         <li>The local stack edits the real <code>~/projects</code> folder. That is intended, but a destructive command in its terminal is destructive for real.</li>
       </ul>
     </div>
     <div class="card">
-      <h3>Phases 6 to 8 <span class="pill pass">done</span></h3>
+      <h3>Phases 6 to 9 <span class="pill pass">done</span></h3>
       <ul class="tight">
         <li>Phase 6: Docker image, Compose with Caddy, systemd unit and <code>install.sh</code>, host proxy examples, README deploy and security notes.</li>
         <li>Phase 7: <code>scripts/docker-local.sh</code> runs that same stack at <code>https://localhost</code>, with the workspace on <code>~/projects</code>.</li>
         <li>Phase 8: every review finding (R1–R8, plus E1–E3) fixed and verified; the server and the workspace host now run apart. Then the agent groundwork: diff view, command runner, key store, audit log, CI and Playwright.</li>
-        <li>Details, reasons and test findings for every phase are in <a href="#history">Phases 1–8</a>.</li>
+        <li>Phase 9: MCP server at <code>/mcp</code> with a 13-tool registry, scoped and revocable access tokens, a stdio bridge, and tool calls in the audit log.</li>
+        <li>Details, reasons and test findings for every phase are in <a href="#history">Phases 1–9</a>.</li>
       </ul>
     </div>
     <div class="card">
@@ -1247,8 +1288,8 @@ sudo ./deploy/install.sh --install-deps</pre>
       <ul class="tight">
         <li>Run the real systemd install once as root and repeat the isolation check there.</li>
         <li>Test on a real phone; virtualize the file tree.</li>
-        <li>Phase 9: the MCP server. One tool registry over the routes above, <code>/mcp</code> with scoped, revocable tokens kept in the key store, and every call in the audit log.</li>
-        <li>Phases 10–12: the agent loop, its panel with approvals and diffs, then long sessions and more model providers.</li>
+        <li>Phase 10: the built-in agent loop (Claude, through the API key store) calling the same tool registry, with modes, approvals, edit snapshots and spending limits.</li>
+        <li>Phases 11–12: the agent panel with approvals and diffs, then long sessions and more model providers. OAuth for claude.ai connectors when wanted.</li>
         <li>A containers panel (list, start/stop, logs, shell into a container).</li>
         <li>Open VSX support, from declarative themes and grammars up to language servers.</li>
       </ul>
@@ -1417,6 +1458,21 @@ sudo ./deploy/install.sh --install-deps</pre>
     ]),
     ['Audit', 'Moves a full log aside, keeps one older file, reads across both', U, S + 'admin.test.ts'],
     ['Live updates', 'Changes made through the IDE reach clients that watch nothing', I, S + 'admin.test.ts'],
+    ['Tokens', 'A new token verifies and carries its scopes', U, S + 'tokens.test.ts'],
+    ['Tokens', 'Malformed, unknown and altered tokens are rejected', U, S + 'tokens.test.ts'],
+    ['Tokens', 'Expired and revoked tokens stop working', U, S + 'tokens.test.ts'],
+    ['Tokens', 'Only hashes, in a mode 600 file, across restarts; last use recorded', U, S + 'tokens.test.ts'],
+    ...['one process', 'split mode'].flatMap((mode) => [
+      ['MCP', 'Refuses missing, malformed and cookie-only tokens, foreign origins; tokens never open /api (' + mode + ')', I, S + 'mcp.test.ts'],
+      ['MCP', 'A read-only token sees and uses read tools only; writes and commands change nothing (' + mode + ')', I, S + 'mcp.test.ts'],
+      ['MCP', 'Edit tools: create, refuse blind overwrite, unique edit_file, stale etag is a conflict; tabs hear it (' + mode + ')', I, S + 'mcp.test.ts'],
+      ['MCP', 'run_command returns output and exit code; open_in_editor reaches the IDE (' + mode + ')', I, S + 'mcp.test.ts'],
+      ['MCP', 'git_diff and git_status with workspace paths (' + mode + ')', I, S + 'mcp.test.ts'],
+      ['MCP', 'Each tool call audited once, with the token, never contents (' + mode + ')', I, S + 'mcp.test.ts'],
+      ['MCP', 'Revoking takes effect on the next request (' + mode + ')', I, S + 'mcp.test.ts'],
+      ['MCP', 'Managing tokens needs a browser session and the CSRF header (' + mode + ')', I, S + 'mcp.test.ts'],
+    ]),
+    ['MCP', 'Stdio bridge: a stdio client lists and calls tools', I, S + 'mcp.test.ts'],
     ['Transfer', 'Uploads into a folder; skips existing names unless overwrite=1', I, S + 'tasks-git-transfer.test.ts'],
     ['Transfer', 'Strips folder parts from uploaded file names', I, S + 'tasks-git-transfer.test.ts'],
     ['Transfer', 'Refuses uploads outside the workspace or without the CSRF header', I, S + 'tasks-git-transfer.test.ts'],
@@ -1485,6 +1541,8 @@ sudo ./deploy/install.sh --install-deps</pre>
       'API keys are stored on the server and never shown again',
       '"Log out other devices" signs out another browser',
       'Phone (Pixel 7): one view at a time with a bottom bar',
+      'AI client token: created in Settings, shown once, limited to its scope, refused after Revoke',
+      'An AI client points the open IDE at a file',
     ].map((c) => ['Playwright', c, B, 'e2e/ide.spec.ts']),
     // Browser: Phase 4 (dev server, desktop then phone)
     ...[
@@ -1570,6 +1628,14 @@ sudo ./deploy/install.sh --install-deps</pre>
       'Git status covers ~/projects/mindxyz', 'Key stored; value never returned; store isolated and persistent',
       'Audit has the command, exit code and key name, never the value', 'check still passes after the upgrade',
     ].map((c) => ['Phase 8 live', c, 'deploy', 'p8-live.mjs']),
+    // Deploy: Phase 9 MCP against the live stack through Caddy
+    ...[
+      'initialize through Caddy (protocol 2025-06-18)', 'A read token lists read tools only and cannot write',
+      'read_file and git_status on ~/projects/mindxyz', 'An edit token writes and deletes a file',
+      'Tool calls audited with the token name, never contents', 'Refused call audited as 403',
+      'Bridge downloaded from the server works over HTTPS', 'Revoked tokens get 401; a foreign Origin gets 403',
+      'tokens.json is mode 600 and not visible from the workspace container',
+    ].map((c) => ['Phase 9 live', c, 'deploy', 'p9-live.mjs']),
   ];
 
   const prefix = { unit: 'U', integration: 'I', browser: 'B', deploy: 'D' };

@@ -2,7 +2,7 @@
 
 Self-hosted web IDE for a remote server: file explorer, CodeMirror editor and real terminals in the browser, usable on desktop and mobile.
 
-> **Status:** phases 1–8 built. Files, editor and terminals, plus search, quick open, task running, upload/download, git status and diffs, settings, an installable mobile-friendly app (PWA), and deployment with Docker Compose or systemd. Phase 8 added the groundwork for an AI agent: terminals separated from the server's secrets, a command runner with exit codes, a server-side key store and an audit log. The agent itself (phases 9–12) is next.
+> **Status:** phases 1–9 built. Files, editor and terminals, plus search, quick open, task running, upload/download, git status and diffs, settings, an installable mobile-friendly app (PWA), and deployment with Docker Compose or systemd. Phase 8 added the groundwork for an AI agent: terminals separated from the server's secrets, a command runner with exit codes, a server-side key store and an audit log. Phase 9 made it an MCP server, so AI clients such as Claude Code can work in the workspace with scoped, revocable tokens. The built-in agent (phases 10–12) is next.
 
 ## Requirements
 
@@ -166,14 +166,52 @@ NODE_ENV=production SESSION_SECRET="$(openssl rand -base64 48)" AUTH_PASSWORD_HA
 - **Install as an app (PWA):** over HTTPS (or on `localhost`), use the browser's _Install app_ or _Add to Home Screen_. A service worker caches the app shell only: HTML, JS, CSS and icons. API responses, file contents and terminal traffic never touch the cache. Page loads try the network first (for 4 seconds) and fall back to the cached shell, which then shows "Can't reach the server" with a retry button. After a deploy, open pages offer a _Reload_ instead of reloading on their own, so unsaved edits are not lost.
 - **Caching:** files under `/assets/` have content hashes in their names and are cached for a year. `index.html`, `sw.js` and the manifest are always revalidated. Library code (React, CodeMirror, xterm) is in separate chunks that stay cached across app updates, and each editor language loads only when needed.
 
+## Connect an AI client (MCP)
+
+MindXYZ is an MCP server at `/mcp` (Streamable HTTP, stateless), so AI clients such as Claude Code can work in the workspace. In **Settings → AI clients (MCP)**, create an access token. Give it a name, choose what it may do, and set an expiry (90 days by default). The token is shown once, with commands ready to paste:
+
+```bash
+# Claude Code
+claude mcp add --transport http mindxyz https://ide.example.com/mcp \
+  --header "Authorization: Bearer mxt_..."
+```
+
+Claude Desktop and other clients that only start local programs use the bridge, one self-contained file that needs only Node.js: download it from `https://ide.example.com/mindxyz-mcp.cjs` (also linked in Settings) and point the client at it:
+
+```json
+{
+  "mcpServers": {
+    "mindxyz": {
+      "command": "node",
+      "args": ["/path/to/mindxyz-mcp.cjs"],
+      "env": { "MINDXYZ_URL": "https://ide.example.com", "MINDXYZ_TOKEN": "mxt_..." }
+    }
+  }
+}
+```
+
+| Scope        | Tools                                                                                                                          |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------ |
+| Read         | `list_files`, `read_file` (numbered lines, pages, etag), `find_files`, `search_text`, `git_status`, `git_diff`                 |
+| Edit         | `write_file` (replacing needs the etag from `read_file`), `edit_file` (exact, unique match), `create_folder`, `move`, `delete` |
+| Run commands | `run_command`: a shell command in a visible, stoppable terminal; returns exit code and output                                  |
+| Show in IDE  | `open_in_editor`: opens a file at a line in your MindXYZ tabs                                                                  |
+
+- **What tokens can do:** a token only works at `/mcp`, only for its scopes, and stops working at once when revoked. Only its SHA-256 is stored, in `DATA_DIR/tokens.json` (mode 600). Browser cookies are not accepted at `/mcp`, and requests from another site's page (a foreign `Origin`) are refused.
+- **The audit log:** every tool call is in Settings → Recent activity, with the token's name: the paths, the command and the result, but never file contents.
+- **Your open editor:** edits made by a client appear in open editors right away. If you have unsaved changes, you get the conflict banner and the diff, and nothing is overwritten.
+- **"Run commands" equals shell access** as the terminal user. Give it only to clients you would give a terminal.
+- **Not yet supported:** OAuth, which claude.ai custom connectors need, is a later phase.
+
 ## Layout
 
 Architecture, flow diagrams, protocol, security model and the test inventory: [docs/architecture.html](docs/architecture.html).
 
 ```
 packages/shared   WebSocket protocol and API request schemas (zod), shared types
-packages/server   Fastify server (auth, proxy) and workspace host (fs, search, git, WebSocket hub,
-                  directory watcher, PTY manager); dist/index.js and dist/host.js
+packages/server   Fastify server (auth, proxy, tokens, tool registry, /mcp) and workspace host (fs,
+                  search, git, WebSocket hub, directory watcher, PTY manager); dist/index.js,
+                  dist/host.js and the MCP stdio bridge dist/mcp-stdio.cjs
 packages/web      Vite + React client (explorer, editor, terminals, mobile layout)
 ```
 
@@ -186,9 +224,9 @@ packages/web      Vite + React client (explorer, editor, terminals, mobile layou
 - **Put another lock in front if it is reachable from the internet:** a VPN such as Tailscale or WireGuard, or an identity proxy such as Cloudflare Access, adds a second factor before anyone sees the login page. Login attempts are limited to 5 per minute per IP; behind a proxy, keep `TRUST_PROXY` at its default so clients cannot fake their address.
 - **Docker socket:** do not mount `/var/run/docker.sock` into the container. It would give every terminal root on the host.
 
-### Safety model for the coming AI agent
+### Safety model for AI clients and the coming agent
 
-The agent (phases 9–12) will read files, edit them and run commands through the same routes as the browser. What actually limits what it can do, and what does not:
+MCP clients (phase 9) and the built-in agent (phases 10–12) read files, edit them and run commands through one tool registry, which uses the same routes as the browser. Token scopes decide which tools a client gets at all. What actually limits what it can do, and what does not:
 
 - **Real boundaries:** the agent's commands run as the terminal user, in the workspace host, which cannot read the server's secrets, the stored API keys or the audit log (deploy setups only). Every change it makes goes through the file routes (etag-checked, announced to open editors) or the command runner (visible as a terminal tab, stoppable), and lands in the audit log.
 - **Not boundaries:** allow and deny rules for commands (for example "never `git push`") will be **guardrails** against mistakes, not security. Matching command text is easy to get around: `sh -c`, aliases, scripts, `git -C . push`, or a program that does the same thing. Treat any mode that runs commands without asking as running arbitrary code as the terminal user.

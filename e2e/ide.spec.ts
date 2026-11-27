@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type APIRequestContext } from '@playwright/test';
 import {
   CONFLICT_FILE,
   PASSWORD,
@@ -158,7 +158,7 @@ test('API keys are stored on the server and never shown again', async ({ page })
   await expect(page.getByLabel('Key value')).toHaveValue('');
   expect(await page.content()).not.toContain(value);
 
-  await page.getByText('Recent activity').click();
+  await page.getByText('Recent activity', { exact: true }).click();
   await expect(page.locator('.audit-list')).toContainText('secrets/E2E_TEST_KEY');
 
   await row.getByRole('button', { name: 'Remove' }).click();
@@ -183,6 +183,83 @@ test('"Log out other devices" signs out another browser', async ({ page, browser
   } finally {
     await other.close();
   }
+});
+
+/** One JSON-RPC request to the stateless MCP endpoint, as an AI client sends it. */
+async function mcp(
+  request: APIRequestContext,
+  token: string,
+  method: string,
+  params: Record<string, unknown> = {},
+) {
+  const res = await request.post('/mcp', {
+    headers: { authorization: `Bearer ${token}`, accept: 'application/json, text/event-stream' },
+    data: { jsonrpc: '2.0', id: 1, method, params },
+  });
+  return { status: res.status(), body: res.status() === 200 ? await res.json() : null };
+}
+
+test('an AI client token is created in Settings, shown once, limited and revocable', async ({
+  page,
+  playwright,
+  baseURL,
+}) => {
+  await login(page);
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByLabel('Token name').fill('e2e reader');
+  // Read is ticked by default; nothing else.
+  await expect(page.getByRole('checkbox', { name: /^Read/ })).toBeChecked();
+  await expect(page.getByRole('checkbox', { name: /^Run commands/ })).not.toBeChecked();
+  await page.getByRole('button', { name: 'Create token' }).click();
+
+  const shown = page.locator('.new-token .token-value');
+  await expect(shown).toHaveText(/^mxt_/);
+  const token = (await shown.textContent())!;
+  await expect(page.locator('.new-token')).toContainText(`${baseURL}/mcp`);
+  await page.locator('.new-token').getByRole('button', { name: 'Done' }).click();
+  await expect(page.locator('.new-token')).toBeHidden();
+  const row = page.locator('.token-list li', { hasText: 'e2e reader' });
+  await expect(row).toContainText('Read');
+  expect(await page.content()).not.toContain(token);
+
+  // An outside client, without the browser's cookie.
+  const client = await playwright.request.newContext({ baseURL });
+  try {
+    const list = await mcp(client, token, 'tools/list');
+    expect(list.status).toBe(200);
+    const names = (list.body.result.tools as { name: string }[]).map((t) => t.name);
+    expect(names).toContain('read_file');
+    expect(names).not.toContain('write_file');
+    expect(names).not.toContain('run_command');
+
+    await row.getByRole('button', { name: 'Revoke' }).click();
+    await expect(row).toBeHidden();
+    expect((await mcp(client, token, 'tools/list')).status).toBe(401);
+  } finally {
+    await client.dispose();
+  }
+});
+
+test('an AI client can point the open IDE at a file', async ({ page, baseURL, playwright }) => {
+  await login(page);
+  const created = await page.request.post('/api/tokens', {
+    headers: { 'x-requested-with': 'mindxyz', origin: baseURL! },
+    data: { name: 'e2e ui', scopes: ['ui'], expiresInDays: 1 },
+  });
+  const { token } = (await created.json()) as { token: string };
+  const client = await playwright.request.newContext({ baseURL });
+  try {
+    const call = await mcp(client, token, 'tools/call', {
+      name: 'open_in_editor',
+      arguments: { path: 'project/notes.md', line: 3 },
+    });
+    expect(call.status).toBe(200);
+    expect(call.body.result.content[0].text).toMatch(/^Opened project\/notes.md at line 3/);
+  } finally {
+    await client.dispose();
+  }
+  await expect(page.locator('.editor-pane .crumbs')).toHaveText('project/notes.md');
+  await expect(page.locator('.toast')).toContainText('An AI client opened project/notes.md:3');
 });
 
 test('phone layout: one view at a time with a bottom bar @phone', async ({ page }) => {

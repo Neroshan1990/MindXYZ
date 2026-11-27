@@ -1,19 +1,23 @@
 import type { FastifyInstance } from 'fastify';
 import websocket from '@fastify/websocket';
+import fs from 'node:fs/promises';
 import {
   PathQuery,
+  UiOpenRequest,
+  type GitDiffResponse,
   type GitFileResponse,
   type GitStatusResponse,
   type TasksResponse,
 } from '@mindxyz/shared';
+import { setAuditDetail } from './audit';
 import { ChangeFeed } from './changes';
 import type { WorkspaceConfig } from './config';
 import { registerExecRoute } from './exec';
 import { PathGuard } from './fs/pathGuard';
 import { registerFsRoutes } from './fs/routes';
 import { registerTransferRoutes } from './fs/transfer';
-import { gitFile, gitStatus } from './git/status';
-import { parseInput } from './http';
+import { gitDiff, gitFile, gitStatus } from './git/status';
+import { HttpError, parseInput } from './http';
 import { registerSearchRoutes } from './search/routes';
 import { detectTasks } from './tasks/detect';
 import { registerWs } from './ws';
@@ -71,6 +75,19 @@ export async function registerWorkspace(
     changes,
   });
   registerExecRoute(app, { guard, terminals: hub.terminals, announce: hub.announceTerminals });
+  app.get('/api/git/diff', async (req): Promise<GitDiffResponse> => {
+    const { path } = parseInput(PathQuery, req.query);
+    return gitDiff(guard, path);
+  });
+  // Show a file in the open IDE (tools with the ui scope).
+  app.post('/api/ui/open', async (req, reply) => {
+    const body = parseInput(UiOpenRequest, req.body);
+    setAuditDetail(reply, { path: body.path });
+    const abs = await guard.resolve(body.path);
+    if (!(await fs.stat(abs)).isFile()) throw new HttpError(400, 'Not a file');
+    const clients = hub.broadcast({ type: 'ui:open', path: guard.toRel(abs), line: body.line });
+    return { ok: true, clients };
+  });
   app.decorate('workspaceHub', hub);
   return hub;
 }

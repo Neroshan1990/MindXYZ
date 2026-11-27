@@ -193,5 +193,11 @@ export function registerWs(app: FastifyInstance, guard: PathGuard, opts: WsOptio
     });
   });
 
-  return { watcher, terminals, announceTerminals: broadcastSessions };
+  /** Send to every connected client; returns how many there were. */
+  const broadcast = (msg: ServerMessage) => {
+    for (const socket of clients.keys()) send(socket, msg);
+    return clients.size;
+  };
+
+  return { watcher, terminals, announceTerminals: broadcastSessions, broadcast };
 }

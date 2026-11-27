@@ -13,6 +13,7 @@ import {
   passwordFingerprint,
   sessionCookieName,
 } from './session';
+import { isInternalRequest } from '../internal';
 import { SessionStore } from './sessionStore';
 
 /** Routes reachable without a session. */
@@ -75,6 +76,8 @@ export async function registerAuth(app: FastifyInstance, opts: AuthOptions): Pro
     const isApi = url.startsWith('/api/');
     const isWs = url === '/ws';
     if (!isApi && !isWs) return;
+    // The server's own tool calls in single-process mode (app.inject, never from the network).
+    if (isApi && isInternalRequest(req.headers)) return;
 
     // Block cross-site WebSocket hijacking before the upgrade: browsers always send
     // Origin on WebSocket requests, and cookies alone would otherwise authenticate them.
