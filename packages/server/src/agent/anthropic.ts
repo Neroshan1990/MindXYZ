@@ -99,7 +99,16 @@ export function toProviderError(err: unknown): ProviderError {
     );
   }
   if (err instanceof Anthropic.APIError) {
-    return new ProviderError(`Anthropic API error ${err.status ?? ''}: ${err.message}`, 'fatal');
+    // The API's own sentence, not the raw JSON body the SDK puts in err.message.
+    const body = err.error as { error?: { message?: unknown } } | undefined;
+    const detail = typeof body?.error?.message === 'string' ? body.error.message : err.message;
+    if (/credit balance/i.test(detail)) {
+      return new ProviderError(
+        'The Anthropic account behind this key has no API credits left. Add credits under Plans & Billing in the Anthropic Console, then send the message again.',
+        'fatal',
+      );
+    }
+    return new ProviderError(`Anthropic API error ${err.status ?? ''}: ${detail}`, 'fatal');
   }
   // Not an API error: tool input JSON that could not be parsed at all, or a stream cut off.
   return new ProviderError(`The response could not be read: ${(err as Error).message}`, 'retry');
