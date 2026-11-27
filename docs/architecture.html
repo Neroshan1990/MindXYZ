@@ -949,7 +949,8 @@ sudo ./deploy/install.sh --install-deps</pre>
         <div><h4>Verified</h4><ul>
           <li>Vitest with a scripted model, in both modes: modes, approvals, deny rules on chained commands, the request and dollar caps, undo for edits, moves, new and deleted folders with conflict detection, Stop during a request, an approval and a command, SSE replay, and repair after a restart mid-run. Requests are checked to extend each other byte for byte.</li>
           <li>Playwright with a scripted model: answer with progress, approve then Undo, deny a command, Stop, Plan mode, the phone layout.</li>
-          <li>Live stack: <code>check</code> passes, agent data is not visible to terminals, and a real request reached Anthropic with the stored key. The full live run (question, approved edit with Undo, denied command, an Opus run) waits for API credits on the account: Anthropic answered "credit balance too low", which led to a plain-language message in the panel.</li>
+          <li>Live stack: <code>check</code> passes, agent data is not visible to terminals, and the API's errors show as plain sentences (a first attempt hit "credit balance too low").</li>
+          <li>Live run against the real API, through Caddy, 8/8 checks for about $0.04: a question answered with read tools only (Sonnet 5.5), with cache reads on the second request; an edit asked first, approved, then undone; a command asked and denied, and the model replied; a run on Opus 5.5; every tool call in the audit log as the agent.</li>
         </ul></div>
       </div>
     </li>
@@ -1315,7 +1316,6 @@ sudo ./deploy/install.sh --install-deps</pre>
         <li>Development mode runs everything in one process, where terminals can read the server's secrets.</li>
         <li>The audit log records HTTP changes and tool calls; keystrokes typed into terminals are not recorded.</li>
         <li>MCP uses access tokens only: claude.ai custom connectors, which need OAuth, cannot connect yet.</li>
-        <li>The agent's full live run against Claude waits for API credits on the account; everything else about it is tested with a scripted model.</li>
         <li>The agent panel shows replies as plain text (no Markdown) and edits as old and new text, not a diff; no compaction yet, so very long sessions will hit the context limit.</li>
         <li>Commands the agent runs cannot be undone; only file changes made through its tools can.</li>
         <li>Ubuntu's <code>docker.io</code> package lacks <code>buildx</code>. <code>docker-local.sh</code> falls back to the legacy builder by itself; a plain <code>docker compose build</code> needs <code>docker-buildx</code> installed.</li>
@@ -1338,7 +1338,6 @@ sudo ./deploy/install.sh --install-deps</pre>
       <ul class="tight">
         <li>Run the real systemd install once as root and repeat the isolation check there.</li>
         <li>Test on a real phone; virtualize the file tree.</li>
-        <li>Add API credits and run the agent's live test (a question, an approved edit with Undo, a denied command, an Opus run).</li>
         <li>Phase 11: the agent UI: diffs in approvals, Markdown replies, a model picker in the panel, a polished phone layout.</li>
         <li>Phase 12: compaction for long sessions, a cost meter, an Undo history view, Gemini and OpenAI-compatible providers. OAuth for claude.ai connectors when wanted.</li>
         <li>A containers panel (list, start/stop, logs, shell into a container).</li>
