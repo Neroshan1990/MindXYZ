@@ -264,11 +264,35 @@ test('an AI client can point the open IDE at a file', async ({ page, baseURL, pl
 
 // ---------------------------------------------------------------- the agent (fake model)
 
+/** Start a new conversation and wait until the panel has switched to it (slow CI runners). */
+async function newConversation(page: Page) {
+  const picker = page.locator('.agent-sessionbar select');
+  const before = (await picker.count()) ? await picker.inputValue() : '';
+  await page.getByRole('button', { name: 'New', exact: true }).click();
+  if (before) await expect(picker).not.toHaveValue(before);
+  await expect(transcript(page)).toContainText('Ask the agent to explain');
+}
+
 async function openAgent(page: Page, fresh = true) {
   await page.getByRole('button', { name: 'Agent', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Agent' })).toBeVisible();
-  if (fresh) await page.getByRole('button', { name: 'New', exact: true }).click();
+  if (fresh) await newConversation(page);
 }
+
+// All tests share one server, which allows two agent runs at once, and a run waiting for an
+// approval counts. Stop whatever a test left running so one failure cannot fail the next tests.
+test.afterEach(async ({ page }) => {
+  const list = await page.request.get('/api/agent/sessions').catch(() => null);
+  if (!list?.ok()) return;
+  const { sessions } = (await list.json()) as { sessions: { id: string; state: string }[] };
+  const origin = new URL(page.url()).origin;
+  for (const s of sessions.filter((x) => x.state !== 'idle')) {
+    const r = await page.request.post(`/api/agent/sessions/${s.id}/stop`, {
+      headers: { 'x-requested-with': 'mindxyz', origin },
+    });
+    expect(r.ok(), `stopping leftover agent run ${s.id}`).toBe(true);
+  }
+});
 
 async function ask(page: Page, text: string) {
   await page.getByLabel('Message to the agent').fill(text);
@@ -401,7 +425,7 @@ test('agent replies are formatted Markdown, with safe links and no remote images
 test('phone layout: formatted replies fit the screen @phone', async ({ page }) => {
   await login(page);
   await page.locator('.bottomnav').getByRole('button', { name: /Agent/ }).tap();
-  await page.getByRole('button', { name: 'New', exact: true }).tap();
+  await newConversation(page);
   await page.getByLabel('Message to the agent').fill('Show me formatting on the phone');
   await page.getByRole('button', { name: 'Send' }).tap();
   const reply = transcript(page).locator('.agent-msg.assistant').last();
