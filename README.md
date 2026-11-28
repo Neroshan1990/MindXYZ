@@ -255,3 +255,7 @@ MCP clients and the built-in agent read files, edit them and run commands throug
 - **Not boundaries:** allow and deny rules are **guardrails** against mistakes, not security. Matching command text is easy to get around: `sh -c`, aliases, scripts, `git -C . push`, or a program that does the same thing. Treat any mode that runs commands without asking (Auto, or allow rules for commands) as running arbitrary code as the terminal user.
 - **What to rely on instead:** approval before commands (Manual and Auto-edit), undo for file changes, the spending and request limits, and Stop.
 - **Prompt injection:** a file, a command's output or a web page fetched by a command can contain instructions aimed at the model. The agent is told to treat tool output as data, but that is not a guarantee: keep commands on approval unless you trust everything the agent might read.
+
+## License
+
+Apache License 2.0, see [LICENSE](LICENSE).
