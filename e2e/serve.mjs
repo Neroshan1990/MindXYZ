@@ -63,6 +63,15 @@ fs.writeFileSync(
         ],
       },
       {
+        when: 'Keep going after a summary',
+        turns: [
+          {
+            compact: 'The user asked about agent.txt; it has two lines.',
+            text: 'Going on from the summary.',
+          },
+        ],
+      },
+      {
         when: 'Add a third line',
         turns: [
           {

@@ -412,6 +412,44 @@ test('the model picker sets the model and effort for the next message', async ({
   await expect(effort).toHaveValue('low');
 });
 
+test('a summarized conversation shows where, with the summary; Settings sets when', async ({
+  page,
+}) => {
+  await login(page);
+  await openAgent(page);
+  await ask(page, 'What is in agent.txt?');
+  await expect(transcript(page)).toContainText('agent.txt has two lines');
+  await ask(page, 'Keep going after a summary');
+  await expect(transcript(page)).toContainText('Going on from the summary.');
+  const marker = transcript(page).locator('.agent-compacted');
+  await expect(marker).toContainText('Earlier conversation summarized (it had reached 1k tokens)');
+  const summary = marker.locator('p');
+  await expect(summary).toBeHidden();
+  await marker.locator('summary').click();
+  await expect(summary).toBeVisible();
+  await expect(summary).toHaveText('The user asked about agent.txt; it has two lines.');
+
+  await page.getByRole('button', { name: 'Settings' }).click();
+  const at = page.getByLabel('Summarize at (tokens)');
+  await expect(at).toHaveValue('150000');
+  await at.fill('60000');
+  await at.blur();
+  await expect(page.getByText('Saved.')).toBeVisible();
+  const status = (await (await page.request.get('/api/agent/status')).json()) as {
+    settings: { compaction: { enabled: boolean; triggerTokens: number } };
+  };
+  expect(status.settings.compaction).toEqual({ enabled: true, triggerTokens: 60_000 });
+  // Back to the default for the other tests.
+  await at.fill('150000');
+  await at.blur();
+  await expect
+    .poll(async () => {
+      const s = (await (await page.request.get('/api/agent/status')).json()) as typeof status;
+      return s.settings.compaction.triggerTokens;
+    })
+    .toBe(150_000);
+});
+
 test('File changes lists the edits by message; preview, undo one, rewind the rest', async ({
   page,
 }) => {
@@ -479,11 +517,12 @@ test('the cost meter shows the run against its limits, and Settings shows spendi
     'aria-valuetext',
     '2k of 4M',
   );
-  // Context: the latest request's prompt, against the model's 1M window.
+  // Context: the latest request's prompt, against where the conversation gets summarized.
   await expect(meter.getByRole('meter', { name: 'Context' })).toHaveAttribute(
     'aria-valuetext',
-    '1k of 1M',
+    '1k of 150k',
   );
+  await expect(meter).toContainText('Long conversations are summarized at 150k tokens.');
   await expect(meter.getByRole('meter', { name: 'Today' })).toHaveAttribute(
     'aria-valuetext',
     /of \$10$/,

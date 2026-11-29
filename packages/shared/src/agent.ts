@@ -95,6 +95,12 @@ export const AgentCaps = z.object({
 });
 export type AgentCaps = z.infer<typeof AgentCaps>;
 
+export const AgentCompaction = z.object({
+  enabled: z.boolean(),
+  triggerTokens: z.number().int().min(50_000).max(900_000),
+});
+export type AgentCompaction = z.infer<typeof AgentCompaction>;
+
 export const AgentSettings = z.object({
   model: AgentModel,
   effort: AgentEffort,
@@ -103,6 +109,11 @@ export const AgentSettings = z.object({
   allowAuto: z.boolean(),
   caps: AgentCaps,
   rules: z.array(AgentRule).max(200),
+  /**
+   * Server-side compaction: once a request's input reaches `triggerTokens`, the API summarizes
+   * the earlier conversation so it can go on. 50,000 is the API's minimum.
+   */
+  compaction: AgentCompaction.default({ enabled: true, triggerTokens: 150_000 }),
 });
 export type AgentSettings = z.infer<typeof AgentSettings>;
 
@@ -113,6 +124,7 @@ export const DEFAULT_AGENT_SETTINGS: AgentSettings = {
   allowAuto: false,
   caps: { maxRequestsPerRun: 40, maxTokensPerRun: 4_000_000, maxUsdPerRun: 2, maxUsdPerDay: 10 },
   rules: [],
+  compaction: { enabled: true, triggerTokens: 150_000 },
 };
 
 /** The secret the agent reads its key from (Settings → API keys). */
@@ -265,6 +277,15 @@ export type AgentEvent =
       snapshotId?: string;
     }
   | { type: 'restored'; snapshotId: string; conflicts: string[] }
+  /** The API summarized the earlier conversation (server-side compaction). */
+  | {
+      type: 'compacted';
+      /** The summary the model goes on from; null if the API could not make one. */
+      summary: string | null;
+      /** How large the conversation had grown, in tokens (the last request before it). */
+      contextBefore: number | null;
+      at: string;
+    }
   | {
       type: 'usage';
       run: AgentUsage;

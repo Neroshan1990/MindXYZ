@@ -76,14 +76,18 @@ export function CostPanel({
   caps,
   model,
   running,
+  compactAt,
 }: {
   data: MeterData;
   caps: AgentCaps;
   model: AgentModel;
   running: boolean;
+  /** Where the API summarizes the conversation (Settings → Agent); null when it never does. */
+  compactAt: number | null;
 }) {
   const { run, session } = data;
-  const window = AGENT_MODEL_CONTEXT[model];
+  // The conversation is summarized before it fills the window, so that is the limit that matters.
+  const window = compactAt ?? AGENT_MODEL_CONTEXT[model];
   const prompt = session.inputTokens + session.cacheReadTokens + session.cacheWriteTokens;
   const cached = prompt > 0 ? Math.round((session.cacheReadTokens / prompt) * 100) : 0;
   return (
@@ -152,6 +156,7 @@ export function CostPanel({
       </dl>
       <p className="muted-text small meter-note">
         {cached > 0 && `${cached}% of the input came from the prompt cache. `}
+        {compactAt !== null && `Long conversations are summarized at ${tokens(compactAt)} tokens. `}
         Estimates from list prices. Limits and spending by day: Settings → Agent.
       </p>
     </section>

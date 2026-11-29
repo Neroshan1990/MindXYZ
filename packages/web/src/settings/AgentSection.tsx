@@ -154,6 +154,48 @@ export function AgentSection() {
         </p>
       )}
 
+      <label className="setting check">
+        <input
+          type="checkbox"
+          checked={draft.compaction.enabled}
+          onChange={(e) =>
+            void save({ ...draft, compaction: { ...draft.compaction, enabled: e.target.checked } })
+          }
+        />
+        <span>Summarize long conversations</span>
+      </label>
+      {draft.compaction.enabled && (
+        <label className="setting">
+          <span>
+            Summarize at <span className="muted-text small">— tokens, 50,000 to 900,000</span>
+          </span>
+          <input
+            type="number"
+            className="agent-compact-at"
+            aria-label="Summarize at (tokens)"
+            min={50_000}
+            max={900_000}
+            step={10_000}
+            defaultValue={draft.compaction.triggerTokens}
+            onBlur={(e) => {
+              const v = Math.round(Number(e.target.value));
+              if (!Number.isFinite(v) || v === draft.compaction.triggerTokens) return;
+              if (v < 50_000 || v > 900_000) {
+                setError('Summarize at: between 50,000 and 900,000 tokens');
+                return;
+              }
+              void save({ ...draft, compaction: { ...draft.compaction, triggerTokens: v } });
+            }}
+          />
+        </label>
+      )}
+      <p className="muted-text small">
+        When a conversation reaches that size, Claude summarizes the earlier part on the server and
+        goes on from the summary. Each request then costs less; details from before the summary can
+        be lost. Off: conversations grow to the model&apos;s 1M-token window, and every request pays
+        for all of it.
+      </p>
+
       <p className="small">Spending</p>
       <SpendingChart />
 

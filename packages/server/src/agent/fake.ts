@@ -21,7 +21,12 @@ export const FakeTurn = z.object({
   tools: z
     .array(z.object({ name: z.string(), input: z.record(z.string(), z.unknown()) }))
     .optional(),
-  stop: z.enum(['end_turn', 'max_tokens', 'refusal']).optional(),
+  stop: z.enum(['end_turn', 'max_tokens', 'refusal', 'model_context_window_exceeded']).optional(),
+  /**
+   * Answer as after server-side compaction: a `compaction` block with this summary first, and a
+   * compaction step in `usage.iterations` (4,000 in, 600 out; billed, not in the top-level usage).
+   */
+  compact: z.string().optional(),
   /** Throw instead of answering: retry (a dropped connection) or fatal (an API error). */
   fail: z.enum(['retry', 'fatal']).optional(),
   /** Wait before answering, to test Stop. */
@@ -56,6 +61,14 @@ export class FakeProvider implements Provider {
     if (t.fail) throw new ProviderError(`fake ${t.fail} failure`, t.fail);
 
     const content: ContentBlock[] = [];
+    if (t.compact) {
+      content.push({
+        type: 'compaction',
+        content: t.compact,
+        encrypted_content: 'fake-encrypted',
+        signature: 'fake-signature',
+      });
+    }
     if (t.note) {
       h.onNote(t.note);
       content.push({ type: 'thinking', thinking: t.note, signature: 'fake' });
@@ -73,10 +86,19 @@ export class FakeProvider implements Provider {
       });
     }
     const stopReason = t.stop ?? (t.tools?.length ? 'tool_use' : 'end_turn');
+    const message = { input_tokens: t.usage?.input ?? 1000, output_tokens: t.usage?.output ?? 100 };
     return {
       content,
       stopReason,
-      usage: { input_tokens: t.usage?.input ?? 1000, output_tokens: t.usage?.output ?? 100 },
+      usage: t.compact
+        ? {
+            ...message,
+            iterations: [
+              { type: 'compaction', input_tokens: 4000, output_tokens: 600 },
+              { type: 'message', ...message },
+            ],
+          }
+        : message,
       model: req.model,
       ...(stopReason === 'refusal'
         ? { refusal: { category: 'cyber', explanation: 'fake refusal' } }

@@ -25,6 +25,11 @@ export interface TurnRequest {
   system: string;
   tools: ProviderTool[];
   messages: ProviderMessage[];
+  /**
+   * Summarize the earlier conversation server-side once the input reaches this many tokens
+   * (null: never). Not part of the prompt, so changing it keeps the cache and earlier thinking.
+   */
+  compactAt: number | null;
 }
 
 export interface ContentBlock {

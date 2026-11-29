@@ -336,6 +336,70 @@ for (const split of [false, true]) {
       expect(res.status).toBe(429);
     });
 
+    it('long conversations are summarized server-side; the summary step is billed', async () => {
+      const id = await newSession();
+      script([{ text: 'short answer' }]);
+      await runToEnd(id, 'first');
+      expect(fake.requests.at(-1)!.compactAt).toBe(150_000);
+
+      script([
+        {
+          compact: 'Summary: the user asked twice.',
+          text: 'still here',
+          usage: { input: 2000, output: 100 },
+        },
+      ]);
+      await runToEnd(id, 'second');
+      const ev = await events(id);
+      // The size before comes from the last request before the summary (the first run's).
+      expect(ev.find((e) => e.type === 'compacted')).toMatchObject({
+        summary: 'Summary: the user asked twice.',
+        contextBefore: 1000,
+      });
+      // Opus 5.5: the reply (2,000 in, 100 out) $0.010, plus the summary step (4,000 in, 600 out)
+      // $0.028, which the API reports only in usage.iterations. Context: the summarized prompt.
+      const usage = ev.filter((e) => e.type === 'usage').at(-1) as Extract<
+        (typeof ev)[number],
+        { type: 'usage' }
+      >;
+      expect(usage).toMatchObject({ context: 2000, run: { inputTokens: 6000, outputTokens: 700 } });
+      expect(usage.run.usd).toBeCloseTo(0.038, 6);
+
+      // The block goes back exactly as it came, inside the assistant turn.
+      script([{ text: 'third' }]);
+      await runToEnd(id, 'third');
+      const sent = fake.requests
+        .at(-1)!
+        .messages.filter((m) => m.role === 'assistant')
+        .flatMap((m) => m.content as { type: string }[])
+        .find((b) => b.type === 'compaction');
+      expect(sent).toEqual({
+        type: 'compaction',
+        content: 'Summary: the user asked twice.',
+        encrypted_content: 'fake-encrypted',
+        signature: 'fake-signature',
+      });
+
+      // Off in Settings: no trigger is sent. Below the API's minimum: refused.
+      await settings({ compaction: { enabled: false, triggerTokens: 150_000 } });
+      script([{ text: 'x' }]);
+      await runToEnd(id, 'fourth');
+      expect(fake.requests.at(-1)!.compactAt).toBeNull();
+      const low = await api('PUT', '/api/agent/settings', {
+        ...DEFAULT_AGENT_SETTINGS,
+        compaction: { enabled: true, triggerTokens: 10_000 },
+      });
+      expect(low.status).toBe(400);
+    });
+
+    it('a conversation too large for the context window ends with a plain message', async () => {
+      const id = await newSession();
+      script([{ stop: 'model_context_window_exceeded' }]);
+      const end = await runToEnd(id, 'too much');
+      expect(end).toMatchObject({ reason: 'error' });
+      expect(end && 'message' in end && end.message).toMatch(/no longer fits/);
+    });
+
     it('never runs a tool call cut off at max_tokens', async () => {
       const id = await newSession('auto-edit');
       script([

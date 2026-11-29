@@ -2017,6 +2017,29 @@ select {
   justify-self: end;
 }
 
+.setting input.agent-compact-at {
+  width: 9em;
+}
+
+/* Server-side compaction: a marker in the transcript, the summary behind it. */
+.agent-compacted {
+  color: var(--muted);
+  border-top: 1px dashed var(--border);
+  border-bottom: 1px dashed var(--border);
+  padding: 4px 0;
+}
+.agent-compacted summary {
+  cursor: pointer;
+  text-align: center;
+  list-style-position: inside;
+}
+.agent-compacted p {
+  margin: 6px 0 2px;
+  color: var(--text);
+  max-height: 240px;
+  overflow: auto;
+}
+
 /* ---- File changes of a conversation (agent/ChangesView.tsx) ---- */
 .agent-changes {
   flex: 1;

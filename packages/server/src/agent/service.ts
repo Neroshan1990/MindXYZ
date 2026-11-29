@@ -20,7 +20,7 @@ import { planEdit } from '../tools/fsTools';
 import type { WorkspaceClient } from '../tools/workspaceClient';
 import { lineDiff } from './diff';
 import { alwaysRuleFor, decide, isCompoundCommand } from './policy';
-import { addUsage, emptyUsage, totalTokens } from './pricing';
+import { addUsage, contextTokens, emptyUsage, totalTokens } from './pricing';
 import { modeMessage, SYSTEM_PROMPT } from './prompt';
 import {
   ProviderError,
@@ -429,6 +429,7 @@ export class AgentService {
               system: SYSTEM_PROMPT,
               tools: this.tools,
               messages: s.messages,
+              compactAt: settings.compaction.enabled ? settings.compaction.triggerTokens : null,
             },
             {
               onText: (t) => s.emit({ type: 'text_delta', text: t }),
@@ -446,6 +447,17 @@ export class AgentService {
       }
 
       s.addMessage({ role: 'assistant', content: result.content });
+      // Server-side compaction: the API summarized what came before; say so in the transcript.
+      const compaction = result.content.find((b) => b.type === 'compaction');
+      if (compaction) {
+        const last = s.events.findLast((r) => r.event.type === 'usage')?.event;
+        s.emit({
+          type: 'compacted',
+          summary: typeof compaction.content === 'string' ? compaction.content : null,
+          contextBefore: last?.type === 'usage' ? (last.context ?? null) : null,
+          at: at(),
+        });
+      }
       usage = addUsage(usage, result.model, result.usage);
       const before = s.usage.usd;
       const sessionUsage = addUsage(s.usage, result.model, result.usage);
@@ -464,14 +476,12 @@ export class AgentService {
         model: result.model,
         at: at(),
       });
-      const u = result.usage;
       s.emit({
         type: 'usage',
         run: usage,
         session: sessionUsage,
         todayUsd: this.ledger.today(),
-        context:
-          u.input_tokens + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0),
+        context: contextTokens(result.usage),
       });
 
       if (result.stopReason === 'refusal') {
@@ -479,6 +489,15 @@ export class AgentService {
         return this.end(s, 'refusal', `Claude declined this request${why}.`);
       }
       const calls = result.content.filter(isToolUse);
+      if (result.stopReason === 'model_context_window_exceeded' && calls.length === 0) {
+        return this.end(
+          s,
+          'error',
+          settings.compaction.enabled
+            ? "The conversation no longer fits the model's context window. Start a new conversation, or lower “Summarize at” in Settings → Agent."
+            : "The conversation no longer fits the model's context window. Turn on summarizing long conversations in Settings → Agent, or start a new conversation.",
+        );
+      }
       if (calls.length === 0) {
         return this.end(
           s,

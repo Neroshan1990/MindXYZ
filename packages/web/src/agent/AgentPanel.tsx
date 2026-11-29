@@ -280,6 +280,19 @@ function Transcript() {
           Model: {AGENT_MODEL_LABELS[e.model]}, {AGENT_EFFORT_LABELS[e.effort].toLowerCase()} effort
         </p>,
       );
+    } else if (e.type === 'compacted') {
+      items.push(
+        <details key={seq} className="agent-compacted small">
+          <summary>
+            Earlier conversation summarized
+            {e.contextBefore ? ` (it had reached ${tokens(e.contextBefore)} tokens)` : ''}. Show
+            summary
+          </summary>
+          <p className="agent-text">
+            {e.summary ?? 'The API could not make a summary; the full conversation was kept.'}
+          </p>
+        </details>,
+      );
     } else if (e.type === 'run_end' && (e.reason !== 'done' || e.message)) {
       const what = {
         done: '',
@@ -518,6 +531,9 @@ function Composer() {
             caps={status.settings.caps}
             model={current?.model ?? status.settings.model}
             running={running}
+            compactAt={
+              status.settings.compaction.enabled ? status.settings.compaction.triggerTokens : null
+            }
           />
         </div>
       )}

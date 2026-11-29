@@ -18,10 +18,13 @@ import {
  *   instead of failing (fallbacks: 'default').
  * - thinking-display-updates: Claude's short notes between tool calls come back as readable
  *   progress updates while its reasoning stays hidden.
+ * - compact (when on in Settings): the API summarizes a long conversation server-side.
  * The system prompt and the tool list never change within a session and history is only ever
  * appended to, so the prompt cache keeps working and earlier thinking stays valid.
  */
 const BETAS = ['server-side-fallback-2026-07-01', 'thinking-display-updates-2026-08-18'];
+/** Server-side compaction: long conversations are summarized by the API (Settings → Agent). */
+const COMPACTION_BETA = 'compact-2026-01-12';
 
 export class AnthropicProvider implements Provider {
   private readonly client: Anthropic;
@@ -50,7 +53,21 @@ export class AnthropicProvider implements Provider {
         // Also cache the conversation so far: each request re-reads it at the cache-read rate.
         cache_control: { type: 'ephemeral' },
         fallbacks: 'default',
-        betas: BETAS,
+        ...(req.compactAt === null
+          ? { betas: BETAS }
+          : {
+              betas: [...BETAS, COMPACTION_BETA],
+              // The API returns a `compaction` block in the reply; it goes back verbatim with
+              // the rest of the content, so the history stays append-only.
+              context_management: {
+                edits: [
+                  {
+                    type: 'compact_20260112' as const,
+                    trigger: { type: 'input_tokens' as const, value: req.compactAt },
+                  },
+                ],
+              },
+            }),
       },
       { signal: h.signal },
     );
