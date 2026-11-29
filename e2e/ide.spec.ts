@@ -366,6 +366,42 @@ test('in Plan mode the agent cannot change files', async ({ page }) => {
   expect(readWorkspace('agent.txt')).toBe('one\ntwo\n');
 });
 
+test('while a new conversation opens, the mode picker and Send wait for it', async ({ page }) => {
+  await login(page);
+  await openAgent(page);
+  const picker = page.locator('.agent-sessionbar select');
+  const mode = page.getByLabel('Agent mode');
+  const first = await picker.inputValue();
+
+  // Hold the create request, as a slow connection would.
+  let release = () => {};
+  const held = new Promise<void>((r) => (release = r));
+  await page.route('**/api/agent/sessions', async (route) => {
+    if (route.request().method() === 'POST') await held;
+    await route.continue();
+  });
+  await page.getByLabel('Message to the agent').fill('Change agent.txt now');
+  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await expect(mode).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Send' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'New', exact: true })).toBeDisabled();
+  await expect(picker).toBeDisabled();
+
+  release();
+  await expect(picker).not.toHaveValue(first);
+  await expect(mode).toBeEnabled();
+  await mode.selectOption('plan');
+  await expect(transcript(page)).toContainText('Mode: Plan');
+  await page.unroute('**/api/agent/sessions');
+
+  // The change went to the new conversation; the first one kept its mode.
+  const second = await picker.inputValue();
+  const list = await page.request.get('/api/agent/sessions');
+  const { sessions } = (await list.json()) as { sessions: { id: string; mode: string }[] };
+  expect(sessions.find((s) => s.id === second)?.mode).toBe('plan');
+  expect(sessions.find((s) => s.id === first)?.mode).not.toBe('plan');
+});
+
 test('agent replies are formatted Markdown, with safe links and no remote images', async ({
   page,
   context,

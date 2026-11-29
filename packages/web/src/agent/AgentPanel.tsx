@@ -315,6 +315,7 @@ function SessionBar() {
   const sessions = useAgent((s) => s.sessions);
   const current = useCurrentSession();
   const running = useAgent((s) => s.state !== 'idle');
+  const switching = useAgent((s) => s.switching);
 
   const rename = async () => {
     if (!current) return;
@@ -341,6 +342,7 @@ function SessionBar() {
       <select
         aria-label="Agent session"
         value={current?.id ?? ''}
+        disabled={switching}
         onChange={(e) => void openSession(e.target.value)}
       >
         {!current && <option value="">No session</option>}
@@ -350,17 +352,27 @@ function SessionBar() {
           </option>
         ))}
       </select>
-      <button className="btn small" onClick={() => void newSession()} title="New session">
+      <button
+        className="btn small"
+        disabled={switching}
+        onClick={() => void newSession()}
+        title="New session"
+      >
         New
       </button>
       {current && (
         <>
-          <button className="btn small" onClick={() => void rename()} title="Rename session">
+          <button
+            className="btn small"
+            disabled={switching}
+            onClick={() => void rename()}
+            title="Rename session"
+          >
             Rename
           </button>
           <button
             className="btn small"
-            disabled={running}
+            disabled={running || switching}
             onClick={() => void remove()}
             title="Delete session"
           >
@@ -379,6 +391,7 @@ function Composer() {
   const current = useCurrentSession();
   const usage = useAgent((s) => s.usage);
   const error = useAgent((s) => s.error);
+  const switching = useAgent((s) => s.switching);
   const running = state !== 'idle';
   const mode: AgentMode = current?.mode ?? status?.settings.defaultMode ?? 'manual';
   const modes = AGENT_MODES.filter(
@@ -387,7 +400,7 @@ function Composer() {
 
   const submit = async () => {
     const t = text.trim();
-    if (!t || running) return;
+    if (!t || running || switching) return;
     if (await sendMessage(t)) setText('');
   };
 
@@ -413,7 +426,7 @@ function Composer() {
           <select
             aria-label="Agent mode"
             value={mode}
-            disabled={!current}
+            disabled={!current || switching}
             onChange={(e) => void setMode(e.target.value as AgentMode)}
           >
             {modes.map((m) => (
@@ -438,7 +451,11 @@ function Composer() {
             Stop
           </button>
         ) : (
-          <button className="btn primary" disabled={!text.trim()} onClick={() => void submit()}>
+          <button
+            className="btn primary"
+            disabled={!text.trim() || switching}
+            onClick={() => void submit()}
+          >
             Send
           </button>
         )}

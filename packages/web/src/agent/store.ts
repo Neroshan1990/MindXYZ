@@ -28,6 +28,11 @@ interface AgentView {
   streamNotes: string;
   usage: { run: AgentUsage; session: AgentUsage; todayUsd: number } | null;
   error: string;
+  /**
+   * A new session is being created. Until it is open, `currentId` still names the previous one,
+   * so the mode picker, Send and the session controls wait, or they would act on that session.
+   */
+  switching: boolean;
 }
 
 export const useAgent = create<AgentView>()(() => ({
@@ -41,6 +46,7 @@ export const useAgent = create<AgentView>()(() => ({
   streamNotes: '',
   usage: null,
   error: '',
+  switching: false,
 }));
 
 const set = useAgent.setState;
@@ -170,11 +176,23 @@ export async function initAgent() {
   if (!get().currentId && sessions[0]) await openSession(sessions[0].id);
 }
 
-export async function newSession() {
+/** Creates a session and opens it, with `switching` set until it is the current one. */
+async function createAndOpen(): Promise<string> {
+  set({ switching: true });
   try {
     const { session } = await api.agentCreate();
     set((s) => ({ sessions: [session, ...s.sessions] }));
     await openSession(session.id);
+    return session.id;
+  } finally {
+    set({ switching: false });
+  }
+}
+
+export async function newSession() {
+  if (get().switching) return;
+  try {
+    await createAndOpen();
   } catch (err) {
     notify(errorMessage(err), 'error');
   }
@@ -182,14 +200,9 @@ export async function newSession() {
 
 /** Send a message; starts a session first if none is open. */
 export async function sendMessage(text: string): Promise<boolean> {
+  if (get().switching) return false;
   try {
-    let id = get().currentId;
-    if (!id) {
-      const { session } = await api.agentCreate();
-      set((s) => ({ sessions: [session, ...s.sessions] }));
-      await openSession(session.id);
-      id = session.id;
-    }
+    const id = get().currentId ?? (await createAndOpen());
     // Before the request: the live events that follow (waiting, idle) must not be overwritten.
     set({ state: 'running', error: '' });
     await api.agentSend(id, text);
@@ -202,7 +215,7 @@ export async function sendMessage(text: string): Promise<boolean> {
 
 export async function setMode(mode: AgentMode) {
   const id = get().currentId;
-  if (!id) return;
+  if (!id || get().switching) return;
   try {
     const { session } = await api.agentMode(id, mode);
     set((s) => ({ sessions: s.sessions.map((x) => (x.id === id ? session : x)) }));
