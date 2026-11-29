@@ -11,7 +11,10 @@ import path from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   DEFAULT_AGENT_SETTINGS,
+  DEFAULT_PROVIDERS,
   type AgentEventRecord,
+  type AgentModelInfo,
+  type AgentStatus,
   type AgentRestorePreview,
   type AgentRewindResponse,
   type AgentSessionDetail,
@@ -26,6 +29,8 @@ import { startServer, tempDir, type TestServer } from './helpers';
 
 /** The fake model the server uses; each test sets its script. */
 let fake = new FakeProvider([]);
+/** The model the service last made a client for. */
+let lastModel: AgentModelInfo | null = null;
 const script = (turns: FakeTurn[]) => (fake = new FakeProvider(turns));
 
 async function waitFor<T>(fn: () => Promise<T | undefined | false>, ms = 8000): Promise<T> {
@@ -91,7 +96,14 @@ for (const split of [false, true]) {
     const file = (p: string) => path.join(s.root, p);
 
     beforeAll(async () => {
-      s = await startServer({ split, dataDir, agentProvider: () => fake });
+      s = await startServer({
+        split,
+        dataDir,
+        agentProvider: (model) => {
+          lastModel = model;
+          return fake;
+        },
+      });
       writeFileSync(file('a.txt'), 'hello\nworld\n');
       const key = await api('PUT', '/api/secrets/ANTHROPIC_API_KEY', {
         value: 'sk-ant-test-0123456789abcdef',
@@ -398,6 +410,70 @@ for (const split of [false, true]) {
       const end = await runToEnd(id, 'too much');
       expect(end).toMatchObject({ reason: 'error' });
       expect(end && 'message' in end && end.message).toMatch(/no longer fits/);
+    });
+
+    it('other providers: a Gemini or local model runs with its own key, prices and window', async () => {
+      const models = async () => (await api<AgentStatus>('GET', '/api/agent/status')).body.models;
+      expect((await models()).find((m) => m.key === 'gemini:gemini-4-hydrogen')).toMatchObject({
+        provider: 'gemini',
+        ready: false,
+        context: 1_048_576,
+      });
+      const id = await newSession();
+      const pick = (model: string, effort = 'high') =>
+        api('POST', `/api/agent/sessions/${id}/model`, { model, effort });
+      expect((await pick('gemini:gemini-4-hydrogen')).status).toBe(200);
+      const refused = await api('POST', `/api/agent/sessions/${id}/messages`, { text: 'hi' });
+      expect(refused.status).toBe(412);
+      expect(JSON.stringify(refused.body)).toContain('GEMINI_API_KEY');
+
+      await api('PUT', '/api/secrets/GEMINI_API_KEY', { value: 'AIza-test-0123456789abcdef' });
+      try {
+        script([{ text: 'from gemini', usage: { input: 1_000_000, output: 0 } }]);
+        await runToEnd(id, 'hi');
+        expect(lastModel).toMatchObject({ provider: 'gemini', id: 'gemini-4-hydrogen' });
+        // The provider's name for the model; no compaction (Claude only); Gemini's price.
+        expect(fake.requests.at(-1)).toMatchObject({
+          model: 'gemini-4-hydrogen',
+          effort: 'high',
+          compactAt: null,
+        });
+        const usage = (await events(id)).filter((e) => e.type === 'usage').at(-1);
+        expect(usage).toMatchObject({ run: { usd: 1.5 } });
+      } finally {
+        await api('DELETE', '/api/secrets/GEMINI_API_KEY');
+      }
+
+      // A model on your own machine: no key, no charge, and a small window caps the output.
+      await settings({
+        providers: {
+          ...DEFAULT_PROVIDERS,
+          openai: {
+            baseUrl: 'http://127.0.0.1:9/v1',
+            models: [{ id: 'qwen3:8b', input: 0, cachedInput: 0, output: 0, context: 32_768 }],
+          },
+        },
+      });
+      expect((await models()).find((m) => m.key === 'openai:qwen3:8b')).toMatchObject({
+        ready: true,
+        effort: false,
+      });
+      expect((await pick('openai:qwen3:8b', 'low')).status).toBe(200);
+      script([{ text: 'from qwen', usage: { input: 5000, output: 100 } }]);
+      await runToEnd(id, 'again');
+      expect(lastModel).toMatchObject({ provider: 'openai', id: 'qwen3:8b' });
+      expect(fake.requests.at(-1)).toMatchObject({ model: 'qwen3:8b', maxTokens: 8192 });
+      expect((await events(id)).filter((e) => e.type === 'usage').at(-1)).toMatchObject({
+        run: { usd: 0 },
+      });
+
+      // Models that are not in the list are refused, as a choice or as the default.
+      expect((await pick('openai:not-listed')).status).toBe(400);
+      const bad = await api('PUT', '/api/agent/settings', {
+        ...DEFAULT_AGENT_SETTINGS,
+        model: 'openai:not-listed',
+      });
+      expect(bad.status).toBe(400);
     });
 
     it('never runs a tool call cut off at max_tokens', async () => {

@@ -23,37 +23,188 @@ export const AGENT_MODE_LABELS: Record<AgentMode, string> = {
   auto: 'Auto',
 };
 
-export const AGENT_MODELS = ['claude-opus-5-5', 'claude-sonnet-5-5'] as const;
-export const AgentModel = z.enum(AGENT_MODELS);
-export type AgentModel = z.infer<typeof AgentModel>;
+/**
+ * Who runs a model: Anthropic (Claude), Google (Gemini), or any server that speaks OpenAI's
+ * Chat Completions (OpenAI itself, Ollama, LM Studio, …).
+ */
+export const AGENT_PROVIDERS = ['anthropic', 'gemini', 'openai'] as const;
+export type AgentProvider = (typeof AGENT_PROVIDERS)[number];
 
-export const AGENT_MODEL_LABELS: Record<AgentModel, string> = {
-  'claude-opus-5-5': 'Claude Opus 5.5',
-  'claude-sonnet-5-5': 'Claude Sonnet 5.5',
+export const AGENT_PROVIDER_LABELS: Record<AgentProvider, string> = {
+  anthropic: 'Anthropic',
+  gemini: 'Google Gemini',
+  openai: 'OpenAI-compatible',
 };
 
+/** Where each provider's key is kept (Settings → API keys). OpenAI's is optional for local servers. */
+export const PROVIDER_KEY_NAMES: Record<AgentProvider, string> = {
+  anthropic: 'ANTHROPIC_API_KEY',
+  gemini: 'GEMINI_API_KEY',
+  openai: 'OPENAI_API_KEY',
+};
+
+/** The Claude models, by their API ids. Their keys are the bare id. */
+export const CLAUDE_MODELS = ['claude-opus-5-5', 'claude-sonnet-5-5'] as const;
+export type ClaudeModel = (typeof CLAUDE_MODELS)[number];
+
+/** A provider's model name: what its API calls the model (Ollama names include `:` and `/`). */
+const MODEL_ID = /^[A-Za-z0-9._:/@-]+$/;
+
 /**
- * List prices in US dollars per million tokens (Claude API, standard speed): the cost estimates
- * for the caps, and the hint in the model picker. The Anthropic console has the real bill.
+ * A model, as a string key: a Claude id (`claude-opus-5-5`), or `gemini:<id>` / `openai:<id>`.
+ * Which keys exist depends on Settings → Agent; the server checks a key against that list.
+ */
+export const AgentModel = z
+  .string()
+  .max(200)
+  .refine(
+    (k) =>
+      (CLAUDE_MODELS as readonly string[]).includes(k) ||
+      (/^(gemini|openai):/.test(k) && MODEL_ID.test(k.slice(k.indexOf(':') + 1))),
+    'Unknown model',
+  );
+export type AgentModel = string;
+
+export function parseModelKey(key: string): { provider: AgentProvider; id: string } {
+  const m = /^(gemini|openai):(.+)$/.exec(key);
+  return m ? { provider: m[1] as AgentProvider, id: m[2]! } : { provider: 'anthropic', id: key };
+}
+
+export const modelKey = (provider: AgentProvider, id: string) =>
+  provider === 'anthropic' ? id : `${provider}:${id}`;
+
+/**
+ * List prices in US dollars per million tokens: the cost estimates for the caps, and the hint in
+ * the model picker. The provider's console has the real bill.
  */
 export interface AgentModelRates {
   input: number;
   output: number;
-  /** 5-minute cache writes, the kind this agent makes. */
+  /** Claude: 5-minute cache writes, the kind this agent makes. Others: no premium (= input). */
   cacheWrite: number;
   cacheRead: number;
 }
 
-export const AGENT_MODEL_RATES: Record<AgentModel, AgentModelRates> = {
-  'claude-opus-5-5': { input: 4, output: 20, cacheWrite: 5, cacheRead: 0.2 },
-  'claude-sonnet-5-5': { input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.1 },
+const CLAUDE_INFO: Record<ClaudeModel, { label: string; rates: AgentModelRates; context: number }> =
+  {
+    'claude-opus-5-5': {
+      label: 'Claude Opus 5.5',
+      rates: { input: 4, output: 20, cacheWrite: 5, cacheRead: 0.2 },
+      context: 1_000_000,
+    },
+    'claude-sonnet-5-5': {
+      label: 'Claude Sonnet 5.5',
+      rates: { input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.1 },
+      context: 1_000_000,
+    },
+  };
+
+/** A Gemini or OpenAI-compatible model you set up in Settings → Agent, with its prices. */
+export const ProviderModel = z.object({
+  id: z.string().trim().min(1).max(160).regex(MODEL_ID, 'Letters, digits and . _ : / @ - only'),
+  label: z.string().trim().max(60).optional(),
+  /** US dollars per million tokens; 0 for a model on your own machine. */
+  input: z.number().min(0).max(1000),
+  cachedInput: z.number().min(0).max(1000),
+  output: z.number().min(0).max(1000),
+  /** Context window in tokens. */
+  context: z.number().int().min(1000).max(10_000_000),
+  /** OpenAI-compatible: send the effort as `reasoning_effort` (only models that take it). */
+  effort: z.boolean().optional(),
+});
+export type ProviderModel = z.infer<typeof ProviderModel>;
+
+export const AgentProviders = z.object({
+  gemini: z.object({ models: z.array(ProviderModel).max(30) }),
+  openai: z.object({
+    /** The server's base URL, ending in /v1: OpenAI, or a local Ollama or LM Studio. */
+    baseUrl: z
+      .string()
+      .trim()
+      .max(500)
+      .regex(/^https?:\/\/[^\s/]+(\/[^\s]*)?$/, 'An http:// or https:// URL'),
+    models: z.array(ProviderModel).max(50),
+  }),
+});
+export type AgentProviders = z.infer<typeof AgentProviders>;
+
+/**
+ * Gemini list prices as of 2026-11-30 (Google's pricing page). Gemini 3.8 Flash doubles on
+ * 2027-01-01 to $1.50 / $7.50 / $0.15: edit them in Settings → Agent when that happens.
+ */
+export const DEFAULT_PROVIDERS: AgentProviders = {
+  gemini: {
+    models: [
+      {
+        id: 'gemini-4-hydrogen',
+        label: 'Gemini 4 Hydrogen',
+        input: 1.5,
+        cachedInput: 0.075,
+        output: 7.5,
+        context: 1_048_576,
+      },
+      {
+        id: 'gemini-3.8-flash',
+        label: 'Gemini 3.8 Flash',
+        input: 0.75,
+        cachedInput: 0.075,
+        output: 3.75,
+        context: 1_048_576,
+      },
+    ],
+  },
+  openai: { baseUrl: 'https://api.openai.com/v1', models: [] },
 };
 
-/** Context window in tokens: how large one request's prompt can be. */
-export const AGENT_MODEL_CONTEXT: Record<AgentModel, number> = {
-  'claude-opus-5-5': 1_000_000,
-  'claude-sonnet-5-5': 1_000_000,
-};
+/** OpenAI itself needs a key; a server on your own machine or network usually does not. */
+export const openaiNeedsKey = (baseUrl: string) =>
+  /^https:\/\/api\.openai\.com(\/|$)/.test(baseUrl);
+
+/** One model the picker offers. */
+export interface AgentModelInfo {
+  key: AgentModel;
+  provider: AgentProvider;
+  /** The provider's name for it. */
+  id: string;
+  label: string;
+  rates: AgentModelRates;
+  context: number;
+  /** Whether the effort setting does anything for it. */
+  effort: boolean;
+  /** Its provider's key is set (or not needed). */
+  ready: boolean;
+}
+
+/** Every model the agent can use with these settings, and which have what they need. */
+export function agentModels(
+  providers: AgentProviders,
+  hasKey: (provider: AgentProvider) => boolean,
+): AgentModelInfo[] {
+  const claude = CLAUDE_MODELS.map((id) => ({
+    key: id,
+    provider: 'anthropic' as const,
+    id,
+    ...CLAUDE_INFO[id],
+    effort: true,
+    ready: hasKey('anthropic'),
+  }));
+  const other = (provider: 'gemini' | 'openai', m: ProviderModel, ready: boolean) => ({
+    key: modelKey(provider, m.id),
+    provider,
+    id: m.id,
+    label: m.label || m.id,
+    rates: { input: m.input, output: m.output, cacheWrite: m.input, cacheRead: m.cachedInput },
+    context: m.context,
+    effort: provider === 'gemini' || m.effort === true,
+    ready,
+  });
+  const openaiReady = hasKey('openai') || !openaiNeedsKey(providers.openai.baseUrl);
+  return [
+    ...claude,
+    ...providers.gemini.models.map((m) => other('gemini', m, hasKey('gemini'))),
+    ...providers.openai.models.map((m) => other('openai', m, openaiReady)),
+  ];
+}
 
 export const AGENT_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 export const AgentEffort = z.enum(AGENT_EFFORTS);
@@ -114,6 +265,8 @@ export const AgentSettings = z.object({
    * the earlier conversation so it can go on. 50,000 is the API's minimum.
    */
   compaction: AgentCompaction.default({ enabled: true, triggerTokens: 150_000 }),
+  /** Gemini and OpenAI-compatible models (Claude's are built in). */
+  providers: AgentProviders.default(DEFAULT_PROVIDERS),
 });
 export type AgentSettings = z.infer<typeof AgentSettings>;
 
@@ -125,13 +278,17 @@ export const DEFAULT_AGENT_SETTINGS: AgentSettings = {
   caps: { maxRequestsPerRun: 40, maxTokensPerRun: 4_000_000, maxUsdPerRun: 2, maxUsdPerDay: 10 },
   rules: [],
   compaction: { enabled: true, triggerTokens: 150_000 },
+  providers: DEFAULT_PROVIDERS,
 };
 
-/** The secret the agent reads its key from (Settings → API keys). */
-export const AGENT_KEY_NAME = 'ANTHROPIC_API_KEY';
+/** The secret the agent reads its Claude key from (Settings → API keys). */
+export const AGENT_KEY_NAME = PROVIDER_KEY_NAMES.anthropic;
 
 export interface AgentStatus {
+  /** At least one model can be used (its provider's key is set, or none is needed). */
   hasKey: boolean;
+  /** The models the picker offers, built from the settings. */
+  models: AgentModelInfo[];
   settings: AgentSettings;
   /** Estimated spend today (UTC), all sessions. */
   todayUsd: number;

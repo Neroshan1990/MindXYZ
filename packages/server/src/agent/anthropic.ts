@@ -7,6 +7,7 @@ import {
   ProviderError,
   type ContentBlock,
   type Provider,
+  type ProviderMessage,
   type TurnHandlers,
   type TurnRequest,
   type TurnResult,
@@ -47,7 +48,7 @@ export class AnthropicProvider implements Provider {
         max_tokens: req.maxTokens,
         system: [{ type: 'text', text: req.system, cache_control: { type: 'ephemeral' } }],
         tools,
-        messages: req.messages as BetaMessageParam[],
+        messages: forClaude(req.messages) as BetaMessageParam[],
         thinking: { type: 'adaptive', display: 'updates' },
         output_config: { effort: req.effort },
         // Also cache the conversation so far: each request re-reads it at the cache-read rate.
@@ -93,6 +94,33 @@ export class AnthropicProvider implements Provider {
       throw toProviderError(err);
     }
   }
+}
+
+/**
+ * The conversation for Claude when other providers took part: their private blocks
+ * (`provider_native`) and their thinking (no Claude signature) are left out, and the `origin`
+ * marker comes off their text and tool calls. Claude's own blocks pass through untouched, so the
+ * prefix it checks is the same on every request.
+ */
+export function forClaude(messages: ProviderMessage[]): ProviderMessage[] {
+  return messages.map((m) => {
+    if (!Array.isArray(m.content)) return m;
+    const blocks = m.content as ContentBlock[];
+    if (!blocks.some((b) => 'origin' in b || b.type === 'provider_native')) return m;
+    const kept: ContentBlock[] = [];
+    for (const b of blocks) {
+      if (b.type === 'provider_native') continue;
+      if (!('origin' in b)) {
+        kept.push(b);
+        continue;
+      }
+      if (b.type === 'thinking') continue;
+      const rest: ContentBlock = { ...b };
+      delete rest.origin;
+      kept.push(rest);
+    }
+    return { ...m, content: kept.length ? kept : [{ type: 'text', text: '(no reply)' }] };
+  });
 }
 
 export function toProviderError(err: unknown): ProviderError {

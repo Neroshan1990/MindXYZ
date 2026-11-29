@@ -1,11 +1,5 @@
 import { useEffect, useState } from 'react';
-import {
-  AGENT_MODEL_CONTEXT,
-  type AgentCaps,
-  type AgentModel,
-  type AgentSpendingResponse,
-  type AgentUsage,
-} from '@mindxyz/shared';
+import type { AgentCaps, AgentSpendingResponse, AgentUsage } from '@mindxyz/shared';
 import { api } from '../api/endpoints';
 import { errorMessage } from '../store';
 
@@ -74,20 +68,21 @@ export interface MeterData {
 export function CostPanel({
   data,
   caps,
-  model,
+  contextWindow,
   running,
   compactAt,
 }: {
   data: MeterData;
   caps: AgentCaps;
-  model: AgentModel;
+  /** The model's context window, in tokens. */
+  contextWindow: number;
   running: boolean;
   /** Where the API summarizes the conversation (Settings → Agent); null when it never does. */
   compactAt: number | null;
 }) {
   const { run, session } = data;
   // The conversation is summarized before it fills the window, so that is the limit that matters.
-  const window = compactAt ?? AGENT_MODEL_CONTEXT[model];
+  const window = compactAt ?? contextWindow;
   const prompt = session.inputTokens + session.cacheReadTokens + session.cacheWriteTokens;
   const cached = prompt > 0 ? Math.round((session.cacheReadTokens / prompt) * 100) : 0;
   return (

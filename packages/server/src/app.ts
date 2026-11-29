@@ -4,12 +4,13 @@ import { fileURLToPath } from 'node:url';
 import Fastify, { type FastifyInstance } from 'fastify';
 import helmet from '@fastify/helmet';
 import fastifyStatic from '@fastify/static';
-import { AGENT_KEY_NAME, type HealthResponse, type HostInfo } from '@mindxyz/shared';
+import { PROVIDER_KEY_NAMES, type HealthResponse, type HostInfo } from '@mindxyz/shared';
 import { AnthropicProvider } from './agent/anthropic';
 import { scriptedProvider } from './agent/fake';
-import type { Provider } from './agent/provider';
+import { GeminiProvider } from './agent/gemini';
+import { OpenAIProvider } from './agent/openai';
 import { registerAgentRoutes } from './agent/routes';
-import { AgentService } from './agent/service';
+import { AgentService, type AgentDeps } from './agent/service';
 import { AuditLog, registerAudit } from './audit';
 import { registerAuth } from './auth';
 import { TokenStore, registerTokenRoutes } from './auth/tokens';
@@ -37,9 +38,25 @@ export function staticCacheControl(webDist: string, filePath: string): string {
 export interface AppOptions {
   /** Login attempts allowed per IP per minute; overrides config.loginRateLimit (tests). */
   loginRateLimit?: number;
-  /** The agent's model client; tests pass a fake. Default: the Anthropic API. */
-  agentProvider?: (apiKey: string) => Provider;
+  /** The agent's model client; tests pass a fake. Default: the model's own provider. */
+  agentProvider?: AgentDeps['provider'];
 }
+
+/** The client for a model: Claude, Gemini, or an OpenAI-compatible server. */
+const makeProvider: AgentDeps['provider'] = (model, key, settings) => {
+  switch (model.provider) {
+    case 'anthropic':
+      return new AnthropicProvider(key ?? '');
+    case 'gemini':
+      return new GeminiProvider(key ?? '');
+    case 'openai':
+      return new OpenAIProvider({
+        baseUrl: settings.providers.openai.baseUrl,
+        ...(key ? { apiKey: key } : {}),
+        effort: model.effort,
+      });
+  }
+};
 
 const localInfo = (root: string): HostInfo => ({
   workspaceRoot: root,
@@ -110,8 +127,8 @@ export async function buildApp(config: Config, opts: AppOptions = {}): Promise<F
     registry,
     workspace,
     audit: auditLog,
-    apiKey: () => (fake ? 'fake' : secrets.get(AGENT_KEY_NAME)),
-    provider: opts.agentProvider ?? (fake ? () => fake : (key) => new AnthropicProvider(key)),
+    apiKey: (provider) => (fake ? 'fake' : secrets.get(PROVIDER_KEY_NAMES[provider])),
+    provider: opts.agentProvider ?? (fake ? () => fake : makeProvider),
     warn,
   });
   registerAgentRoutes(app, agent, { onRevoke: auth.onRevoke });

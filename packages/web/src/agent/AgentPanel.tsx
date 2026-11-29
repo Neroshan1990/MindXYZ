@@ -9,15 +9,15 @@ import {
 import {
   AGENT_EFFORTS,
   AGENT_EFFORT_LABELS,
-  AGENT_MODELS,
-  AGENT_MODEL_LABELS,
-  AGENT_MODEL_RATES,
+  AGENT_PROVIDERS,
+  AGENT_PROVIDER_LABELS,
   AGENT_MODES,
   AGENT_MODE_LABELS,
   type AgentEffort,
   type AgentEvent,
   type AgentMode,
   type AgentModel,
+  type AgentModelInfo,
   type AgentToolSummary,
   type AgentUsage,
 } from '@mindxyz/shared';
@@ -215,6 +215,8 @@ function Transcript() {
   const streamText = useAgent((s) => s.streamText);
   const streamNotes = useAgent((s) => s.streamNotes);
   const state = useAgent((s) => s.state);
+  const models = useAgent((s) => s.status?.models);
+  const modelLabel = (key: string) => models?.find((m) => m.key === key)?.label ?? key;
   const end = useRef<HTMLDivElement>(null);
 
   const { results, decisions, restored } = useMemo(() => {
@@ -277,7 +279,7 @@ function Transcript() {
     } else if (e.type === 'model') {
       items.push(
         <p key={seq} className="agent-line small">
-          Model: {AGENT_MODEL_LABELS[e.model]}, {AGENT_EFFORT_LABELS[e.effort].toLowerCase()} effort
+          Model: {modelLabel(e.model)}, {AGENT_EFFORT_LABELS[e.effort].toLowerCase()} effort
         </p>,
       );
     } else if (e.type === 'compacted') {
@@ -418,13 +420,22 @@ function SessionBar() {
   );
 }
 
-const modelName = (m: AgentModel) => AGENT_MODEL_LABELS[m].replace(/^Claude /, '');
+const shortName = (m: AgentModelInfo) => m.label.replace(/^Claude /, '');
+
+/** "$4 / $20" per million tokens, or "on your machine" for a free local model. */
+const priceTag = (m: AgentModelInfo) =>
+  m.rates.input === 0 && m.rates.output === 0
+    ? 'no charge'
+    : `$${m.rates.input} / $${m.rates.output}`;
 
 /** What a switch in the middle of a conversation costs, in plain words. */
-function switchNote(from: AgentModel, to: AgentModel): string {
-  const base = `${modelName(to)} answers from your next message. The prompt cache starts over, so that message costs more.`;
-  return from === 'claude-opus-5-5' && to === 'claude-sonnet-5-5'
-    ? `${base} ${modelName(to)} can't read ${modelName(from)}'s earlier reasoning, so it works from the conversation itself.`
+function switchNote(from: AgentModelInfo | undefined, to: AgentModelInfo): string {
+  const base = `${shortName(to)} answers from your next message. The prompt cache starts over, so that message costs more.`;
+  if (from && from.provider !== to.provider) {
+    return `${base} It gets the conversation's messages and tool results, not ${shortName(from)}'s reasoning.`;
+  }
+  return from?.key === 'claude-opus-5-5' && to.key === 'claude-sonnet-5-5'
+    ? `${base} ${shortName(to)} can't read ${shortName(from)}'s earlier reasoning, so it works from the conversation itself.`
     : base;
 }
 
@@ -433,7 +444,9 @@ function ModelPicker({ locked }: { locked: boolean }) {
   const current = useCurrentSession();
   const status = useAgent((s) => s.status);
   const hasReplies = useAgent((s) => s.events.some((r) => r.event.type === 'assistant'));
-  const model: AgentModel = current?.model ?? status?.settings.model ?? AGENT_MODELS[0];
+  const models = status?.models ?? [];
+  const model: AgentModel = current?.model ?? status?.settings.model ?? 'claude-opus-5-5';
+  const info = models.find((m) => m.key === model);
   const effort: AgentEffort = current?.effort ?? status?.settings.effort ?? 'medium';
   const disabled = !current || locked;
   const title = locked
@@ -442,7 +455,8 @@ function ModelPicker({ locked }: { locked: boolean }) {
 
   const change = async (next: { model: AgentModel; effort: AgentEffort }) => {
     if (!(await setModelChoice(next))) return;
-    if (hasReplies && next.model !== model) notify(switchNote(model, next.model));
+    const to = models.find((m) => m.key === next.model);
+    if (hasReplies && to && next.model !== model) notify(switchNote(info, to));
   };
 
   return (
@@ -453,21 +467,33 @@ function ModelPicker({ locked }: { locked: boolean }) {
           aria-label="Agent model"
           value={model}
           disabled={disabled}
-          onChange={(e) => void change({ model: e.target.value as AgentModel, effort })}
+          onChange={(e) => void change({ model: e.target.value, effort })}
         >
-          {AGENT_MODELS.map((m) => (
-            <option key={m} value={m}>
-              {`${modelName(m)} · $${AGENT_MODEL_RATES[m].input} / $${AGENT_MODEL_RATES[m].output}`}
-            </option>
-          ))}
+          {!info && <option value={model}>{model} (not set up)</option>}
+          {AGENT_PROVIDERS.map((p) => {
+            const list = models.filter((m) => m.provider === p);
+            if (list.length === 0) return null;
+            return (
+              <optgroup key={p} label={AGENT_PROVIDER_LABELS[p]}>
+                {list.map((m) => (
+                  <option key={m.key} value={m.key} disabled={!m.ready && m.key !== model}>
+                    {`${shortName(m)} · ${priceTag(m)}${m.ready ? '' : ' (needs key)'}`}
+                  </option>
+                ))}
+              </optgroup>
+            );
+          })}
         </select>
       </label>
-      <label className="agent-pick agent-pick-effort" title={title}>
+      <label
+        className="agent-pick agent-pick-effort"
+        title={info && !info.effort ? `${info.label} has no effort setting here` : title}
+      >
         <span className="small muted-text">Effort</span>
         <select
           aria-label="Agent effort"
           value={effort}
-          disabled={disabled}
+          disabled={disabled || (info !== undefined && !info.effort)}
           onChange={(e) => void change({ model, effort: e.target.value as AgentEffort })}
         >
           {AGENT_EFFORTS.map((x) => (
@@ -487,6 +513,8 @@ function Composer() {
   const state = useAgent((s) => s.state);
   const status = useAgent((s) => s.status);
   const current = useCurrentSession();
+  const modelKey = current?.model ?? status?.settings.model;
+  const modelInfo = status?.models.find((m) => m.key === modelKey);
   const usage = useAgent((s) => s.usage);
   const error = useAgent((s) => s.error);
   const switching = useAgent((s) => s.switching);
@@ -528,10 +556,12 @@ function Composer() {
               context: usage?.context ?? 0,
             }}
             caps={status.settings.caps}
-            model={current?.model ?? status.settings.model}
+            contextWindow={modelInfo?.context ?? 1_000_000}
             running={running}
             compactAt={
-              status.settings.compaction.enabled ? status.settings.compaction.triggerTokens : null
+              modelInfo?.provider === 'anthropic' && status.settings.compaction.enabled
+                ? status.settings.compaction.triggerTokens
+                : null
             }
           />
         </div>

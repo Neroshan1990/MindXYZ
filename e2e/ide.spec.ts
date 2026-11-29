@@ -382,9 +382,14 @@ test('the model picker sets the model and effort for the next message', async ({
   await openAgent(page);
   const model = page.getByLabel('Agent model', { exact: true });
   const effort = page.getByLabel('Agent effort', { exact: true });
+  // Grouped by provider; prices per million tokens. (The browser tests' fake has every key.)
+  await expect(model.locator('optgroup')).toHaveCount(2);
+  await expect(model.locator('optgroup').first()).toHaveAttribute('label', 'Anthropic');
   await expect(model.locator('option')).toHaveText([
     'Opus 5.5 · $4 / $20',
     'Sonnet 5.5 · $2 / $10',
+    'Gemini 4 Hydrogen · $1.5 / $7.5',
+    'Gemini 3.8 Flash · $0.75 / $3.75',
   ]);
   // A wide panel has the three pickers on one row.
   const mode = page.getByLabel('Agent mode', { exact: true });
@@ -410,6 +415,60 @@ test('the model picker sets the model and effort for the next message', async ({
   await expect(page.locator('.toast')).toContainText('Opus 5.5 answers from your next message');
   await expect(model).toHaveValue('claude-opus-5-5');
   await expect(effort).toHaveValue('low');
+});
+
+test('Settings adds a local model; the picker offers it and a conversation runs on it', async ({
+  page,
+}) => {
+  await login(page);
+  const origin = new URL(page.url()).origin;
+  const before = (await (await page.request.get('/api/agent/status')).json()) as {
+    settings: Record<string, unknown>;
+  };
+  try {
+    await page.getByRole('button', { name: 'Settings' }).click();
+    const gemini = page.locator('.provider').filter({ hasText: 'Google Gemini' });
+    await expect(gemini.locator('.provider-model code')).toHaveText([
+      'gemini-4-hydrogen',
+      'gemini-3.8-flash',
+    ]);
+    const openai = page.locator('.provider').filter({ hasText: 'OpenAI-compatible' });
+    await openai.getByRole('button', { name: 'Ollama' }).click();
+    await expect(page.getByLabel('OpenAI-compatible base URL')).toHaveValue(
+      'http://localhost:11434/v1',
+    );
+    await openai.getByLabel('Add an OpenAI-compatible model').fill('qwen3:8b');
+    await openai.getByRole('button', { name: 'Add', exact: true }).click();
+    await expect(openai.locator('.provider-model code')).toHaveText(['qwen3:8b']);
+    await openai.getByLabel('qwen3:8b Context').fill('32768');
+    await openai.getByLabel('qwen3:8b Context').blur();
+    await expect(page.getByText('Saved.')).toBeVisible();
+    // Escape closes Settings from inside it.
+    await openai.getByLabel('Add an OpenAI-compatible model').press('Escape');
+    await expect(page.getByRole('dialog', { name: 'Settings' })).toBeHidden();
+
+    await openAgent(page);
+    const model = page.getByLabel('Agent model', { exact: true });
+    await expect(model.locator('optgroup').last()).toHaveAttribute('label', 'OpenAI-compatible');
+    await model.selectOption('openai:qwen3:8b');
+    await expect(transcript(page)).toContainText('Model: qwen3:8b');
+    await expect(page.getByLabel('Agent effort', { exact: true })).toBeDisabled();
+    await ask(page, 'What is in agent.txt?');
+    await expect(transcript(page)).toContainText('agent.txt has two lines');
+    const id = await page.locator('.agent-sessionbar select').inputValue();
+    const detail = (await (await page.request.get(`/api/agent/sessions/${id}`)).json()) as {
+      events: { event: { type: string; model?: string } }[];
+    };
+    expect(detail.events.map((r) => r.event).filter((e) => e.type === 'assistant')[0]?.model).toBe(
+      'qwen3:8b',
+    );
+  } finally {
+    const r = await page.request.put('/api/agent/settings', {
+      headers: { 'x-requested-with': 'mindxyz', origin },
+      data: before.settings,
+    });
+    expect(r.ok()).toBe(true);
+  }
 });
 
 test('a summarized conversation shows where, with the summary; Settings sets when', async ({

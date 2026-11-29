@@ -6,6 +6,7 @@ import {
   AgentMessageRequest,
   AgentModeRequest,
   AgentModelRequest,
+  AgentProviders,
   AgentRestoreRequest,
   AgentRewindRequest,
   AgentSettings,
@@ -28,6 +29,9 @@ const ApprovalParams = SessionParams.extend({
 const SnapshotParams = z.object({ id: z.string().regex(/^snap_[0-9a-f]{16}$/) });
 const EventsQuery = z.object({ after: z.coerce.number().int().min(0).optional() });
 const SnapshotsQuery = z.object({ session: z.string().optional() });
+const OpenAIModelsQuery = z.object({
+  baseUrl: AgentProviders.shape.openai.shape.baseUrl.optional(),
+});
 
 /** Days of spending shown in Settings → Agent. */
 const SPENDING_DAYS = 30;
@@ -58,6 +62,7 @@ export function registerAgentRoutes(
 
   app.get('/api/agent/status', async (): Promise<AgentStatus> => ({
     hasKey: agent.hasKey(),
+    models: agent.models(),
     settings: agent.settings.get(),
     todayUsd: agent.ledger.today(),
     persistent: agent.sessions.persistent,
@@ -68,6 +73,13 @@ export function registerAgentRoutes(
     todayUsd: agent.ledger.today(),
     maxUsdPerDay: agent.settings.get().caps.maxUsdPerDay,
   }));
+
+  // The model names an OpenAI-compatible server offers (GET {baseUrl}/models), to fill the list
+  // in Settings. A URL in the query is checked before saving; else the saved one is used.
+  app.get('/api/agent/providers/openai/models', async (req) => {
+    const { baseUrl } = parseInput(OpenAIModelsQuery, req.query);
+    return { models: await agent.listOpenAIModels(baseUrl) };
+  });
 
   app.put('/api/agent/settings', async (req) => {
     const next = parseInput(AgentSettings, req.body);

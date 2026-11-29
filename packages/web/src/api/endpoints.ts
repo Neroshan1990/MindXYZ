@@ -105,6 +105,10 @@ export const api = {
 
   agentStatus: () => apiGet<AgentStatus>('/api/agent/status'),
   agentSpending: () => apiGet<AgentSpendingResponse>('/api/agent/spending'),
+  agentOpenAIModels: (baseUrl: string) =>
+    apiGet<{ models: string[] }>(
+      `/api/agent/providers/openai/models?${new URLSearchParams({ baseUrl })}`,
+    ),
   agentSettings: (settings: AgentSettings) =>
     apiSend<{ settings: AgentSettings }>('PUT', '/api/agent/settings', settings),
   agentSessions: () => apiGet<AgentSessionsResponse>('/api/agent/sessions'),

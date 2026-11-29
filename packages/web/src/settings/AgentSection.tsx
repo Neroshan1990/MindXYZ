@@ -1,8 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
   AGENT_EFFORTS,
-  AGENT_MODELS,
-  AGENT_MODEL_LABELS,
   AGENT_MODES,
   AGENT_MODE_LABELS,
   AgentRule,
@@ -10,7 +8,8 @@ import {
   type AgentStatus,
 } from '@mindxyz/shared';
 import { SpendingChart } from '../agent/CostMeter';
-import { useAgent } from '../agent/store';
+import { loadStatus, useAgent } from '../agent/store';
+import { ProvidersSection } from './ProvidersSection';
 import { api } from '../api/endpoints';
 import { errorMessage } from '../store';
 
@@ -58,6 +57,11 @@ export function AgentSection() {
       useAgent.setState((s) =>
         s.status ? { status: { ...s.status, settings: res.settings } } : {},
       );
+      // The model list follows the providers' settings: refresh it here and in the panel.
+      if (next.providers !== draft.providers) {
+        setStatus(await api.agentStatus());
+        void loadStatus();
+      }
       setError('');
       setSaved(true);
     } catch (err) {
@@ -79,20 +83,23 @@ export function AgentSection() {
     <section className="settings-section" aria-labelledby="agent-title">
       <h4 id="agent-title">Agent</h4>
       <p className="muted-text small">
-        The agent panel (✦) runs Claude on this server with your <code>ANTHROPIC_API_KEY</code>
-        {status.hasKey ? '' : ' (not set yet: add it under API keys)'}. Costs are estimates from
-        list prices; the Anthropic console has the real bill.
+        The agent panel (✦) runs on this server with Claude (<code>ANTHROPIC_API_KEY</code>), Gemini
+        (<code>GEMINI_API_KEY</code>) or an OpenAI-compatible server, set up below; keys go under
+        API keys
+        {status.hasKey ? '' : ' (none is usable yet)'}. Costs are estimates from list prices; each
+        provider's console has the real bill.
       </p>
       <label className="setting">
-        <span>Model</span>
+        <span>Model for new conversations</span>
         <select
-          aria-label="Agent model"
+          aria-label="Default agent model"
           value={draft.model}
-          onChange={(e) => void save({ ...draft, model: e.target.value as AgentSettings['model'] })}
+          onChange={(e) => void save({ ...draft, model: e.target.value })}
         >
-          {AGENT_MODELS.map((m) => (
-            <option key={m} value={m}>
-              {AGENT_MODEL_LABELS[m]}
+          {status.models.map((m) => (
+            <option key={m.key} value={m.key}>
+              {m.label}
+              {m.ready ? '' : ' (needs key)'}
             </option>
           ))}
         </select>
@@ -195,6 +202,14 @@ export function AgentSection() {
         be lost. Off: conversations grow to the model&apos;s 1M-token window, and every request pays
         for all of it.
       </p>
+
+      <ProvidersSection
+        providers={draft.providers}
+        models={status.models}
+        defaultModel={draft.model}
+        onSave={(providers) => void save({ ...draft, providers })}
+        onError={setError}
+      />
 
       <p className="small">Spending</p>
       <SpendingChart />

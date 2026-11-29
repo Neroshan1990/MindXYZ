@@ -2021,6 +2021,76 @@ select {
   width: 9em;
 }
 
+/* Settings → Agent: Gemini and OpenAI-compatible models. */
+.providers {
+  margin: 8px 0 12px;
+}
+.provider {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 10px;
+  margin: 6px 0;
+}
+.provider summary {
+  cursor: pointer;
+  font-weight: 600;
+  min-height: var(--row);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.provider summary span {
+  font-weight: normal;
+}
+.provider-models {
+  list-style: none;
+  margin: 6px 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.provider-model {
+  border-top: 1px solid var(--border);
+  padding-top: 6px;
+}
+.provider-model-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.provider-model-head code {
+  overflow-wrap: anywhere;
+}
+.provider-model-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 4px 8px;
+  margin-top: 4px;
+}
+.provider-model-fields input[type='number'] {
+  padding: 6px 8px;
+  font-variant-numeric: tabular-nums;
+}
+.provider-model-fields label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.provider-model-fields .provider-effort {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+}
+.provider-model-fields .provider-effort input {
+  width: auto;
+  min-height: 0;
+}
+.provider-presets {
+  margin: 4px 0;
+}
+
 /* Server-side compaction: a marker in the transcript, the summary behind it. */
 .agent-compacted {
   color: var(--muted);

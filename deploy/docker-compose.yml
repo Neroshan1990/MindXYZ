@@ -58,6 +58,10 @@ services:
       - mindxyz-data:/data
     depends_on:
       - workspace
+    # The agent can use a model server on this computer (Ollama, LM Studio) at
+    # http://host.docker.internal:<port>/v1. Only the server container gets this name.
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
     # No published ports: only Caddy can reach the app.
     expose:
       - '3000'

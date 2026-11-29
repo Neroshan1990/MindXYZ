@@ -2,7 +2,12 @@ import path from 'node:path';
 import { z } from 'zod';
 import {
   AgentSettings,
+  PROVIDER_KEY_NAMES,
   TOKEN_SCOPES,
+  agentModels,
+  type AgentEffort,
+  type AgentModelInfo,
+  type AgentProvider,
   type AgentApprovalRequest,
   type AgentMode,
   type AgentModelRequest,
@@ -20,7 +25,8 @@ import { planEdit } from '../tools/fsTools';
 import type { WorkspaceClient } from '../tools/workspaceClient';
 import { lineDiff } from './diff';
 import { alwaysRuleFor, decide, isCompoundCommand } from './policy';
-import { addUsage, contextTokens, emptyUsage, totalTokens } from './pricing';
+import { listOpenAIModels } from './openai';
+import { addUsage, contextTokens, emptyUsage, ratesFor, totalTokens } from './pricing';
 import { modeMessage, SYSTEM_PROMPT } from './prompt';
 import {
   ProviderError,
@@ -51,9 +57,14 @@ export interface AgentDeps {
   workspace: WorkspaceClient;
   audit: AuditLog;
   /** The API key from the key store, read for each run (so a new key works at once). */
-  apiKey: () => string | undefined;
-  /** Makes the model client; tests and the browser tests pass a fake. */
-  provider: (apiKey: string) => Provider;
+  /** A provider's key from the key store, if set. */
+  apiKey: (provider: AgentProvider) => string | undefined;
+  /** Makes the client for a model; tests and the browser tests pass a fake. */
+  provider: (
+    model: AgentModelInfo,
+    apiKey: string | undefined,
+    settings: AgentSettings,
+  ) => Provider;
   warn: (msg: string) => void;
 }
 
@@ -146,8 +157,28 @@ export class AgentService {
     this.tools = toolsForModel(deps.registry);
   }
 
+  /** The models the settings offer, and whether each has its provider's key. */
+  models(settings = this.settings.get()): AgentModelInfo[] {
+    return agentModels(settings.providers, (p) => Boolean(this.deps.apiKey(p)));
+  }
+
+  /** What an OpenAI-compatible server offers (Settings → Agent → Load models). */
+  async listOpenAIModels(baseUrl?: string): Promise<string[]> {
+    const url = baseUrl ?? this.settings.get().providers.openai.baseUrl;
+    try {
+      return await listOpenAIModels(url, this.deps.apiKey('openai'));
+    } catch (err) {
+      throw new HttpError(502, `Could not list models at ${url}: ${(err as Error).message}`);
+    }
+  }
+
+  /** At least one model can be used. */
   hasKey() {
-    return Boolean(this.deps.apiKey());
+    return this.models().some((m) => m.ready);
+  }
+
+  private modelInfo(key: string, settings = this.settings.get()): AgentModelInfo | undefined {
+    return this.models(settings).find((m) => m.key === key);
   }
 
   // ---------------------------------------------------------------- sessions
@@ -206,13 +237,27 @@ export class AgentService {
     const s = this.session(id);
     if (this.runs.has(id))
       throw new HttpError(409, 'Wait for the agent to finish, or stop it first');
+    if (!this.modelInfo(choice.model)) {
+      throw new HttpError(400, `${choice.model} is not one of the models in Settings → Agent`);
+    }
     const now = s.modelChoice(this.settings.get());
     if (now.model === choice.model && now.effort === choice.effort && s.choice) return;
     s.emit({ type: 'model', ...choice, at: new Date().toISOString() });
   }
 
   updateSettings(next: AgentSettings) {
-    this.settings.set(AgentSettings.parse(next));
+    const parsed = AgentSettings.parse(next);
+    if (!this.modelInfo(parsed.model, parsed)) {
+      throw new HttpError(
+        400,
+        `The default model ${parsed.model} is not in the list; pick another default first`,
+      );
+    }
+    const ids = (list: { id: string }[]) => new Set(list.map((m) => m.id)).size === list.length;
+    if (!ids(parsed.providers.gemini.models) || !ids(parsed.providers.openai.models)) {
+      throw new HttpError(400, 'Each model can be listed once per provider');
+    }
+    this.settings.set(parsed);
   }
 
   // ---------------------------------------------------------------- approvals and stop
@@ -316,12 +361,27 @@ export class AgentService {
     if (this.runs.size >= MAX_RUNNING) {
       throw new HttpError(429, `At most ${MAX_RUNNING} sessions can work at once`);
     }
-    const key = this.deps.apiKey();
-    if (!key) throw new HttpError(412, 'Add ANTHROPIC_API_KEY in Settings → API keys first');
+    const settings = this.settings.get();
+    // One model for the whole run (the picker is locked while it runs).
+    const { model, effort } = s.modelChoice(settings);
+    const info = this.modelInfo(model, settings);
+    if (!info) {
+      throw new HttpError(
+        409,
+        `${model} is no longer in Settings → Agent; pick another model for this conversation`,
+      );
+    }
+    if (!info.ready) {
+      throw new HttpError(
+        412,
+        `Add ${PROVIDER_KEY_NAMES[info.provider]} in Settings → API keys first (needed for ${info.label})`,
+      );
+    }
+    const key = this.deps.apiKey(info.provider);
     if (s.bytes > MAX_SESSION_BYTES) {
       throw new HttpError(409, 'This session is full (20 MB); start a new one');
     }
-    const caps = this.settings.get().caps;
+    const caps = settings.caps;
     if (this.ledger.today() >= caps.maxUsdPerDay) {
       throw new HttpError(429, `Today's agent spending cap ($${caps.maxUsdPerDay}) is reached`);
     }
@@ -333,7 +393,7 @@ export class AgentService {
       done: Promise.resolve(),
     };
     this.runs.set(id, run);
-    run.done = this.loop(s, run, text, this.deps.provider(key))
+    run.done = this.loop(s, run, text, info, effort, this.deps.provider(info, key, settings))
       .catch((err: unknown) => {
         this.deps.warn(`Agent run failed: ${String(err)}`);
         this.end(s, 'error', `Internal error: ${(err as Error).message}`);
@@ -371,7 +431,14 @@ export class AgentService {
     );
   }
 
-  private async loop(s: AgentSession, run: Run, text: string, provider: Provider) {
+  private async loop(
+    s: AgentSession,
+    run: Run,
+    text: string,
+    info: AgentModelInfo,
+    effort: AgentEffort,
+    provider: Provider,
+  ) {
     const at = () => new Date().toISOString();
     s.emit({ type: 'state', state: 'running' });
     s.answerDangling('Not run: the previous run ended before this call ran.');
@@ -385,8 +452,6 @@ export class AgentService {
 
     let usage: AgentUsage = emptyUsage();
     let cutTurns = 0;
-    // One model for the whole run (the picker is locked while it runs).
-    const { model, effort } = s.modelChoice(this.settings.get());
     for (;;) {
       const settings = this.settings.get();
       const { caps } = settings;
@@ -418,15 +483,20 @@ export class AgentService {
 
       this.tellMode(s, undoneNote);
       undoneNote = null;
-      const compactAt = settings.compaction.enabled ? settings.compaction.triggerTokens : null;
+      // Server-side compaction is Claude's; other providers send the whole conversation.
+      const compactAt =
+        info.provider === 'anthropic' && settings.compaction.enabled
+          ? settings.compaction.triggerTokens
+          : null;
       let result;
       for (let attempt = 0; ; attempt++) {
         try {
           result = await provider.turn(
             {
-              model,
+              model: info.id,
               effort,
-              maxTokens: MAX_TOKENS,
+              // A local model's window can be small: leave room for the conversation.
+              maxTokens: Math.min(MAX_TOKENS, Math.floor(info.context / 4)),
               system: SYSTEM_PROMPT,
               tools: this.tools,
               messages: s.messages,
@@ -458,9 +528,10 @@ export class AgentService {
           at: at(),
         });
       }
-      usage = addUsage(usage, result.model, result.usage);
+      const rates = ratesFor(result.model, info, this.models(settings));
+      usage = addUsage(usage, rates, result.usage);
       const before = s.usage.usd;
-      const sessionUsage = addUsage(s.usage, result.model, result.usage);
+      const sessionUsage = addUsage(s.usage, rates, result.usage);
       this.ledger.add(sessionUsage.usd - before);
       s.emit({
         type: 'assistant',
@@ -493,9 +564,11 @@ export class AgentService {
         return this.end(
           s,
           'error',
-          settings.compaction.enabled
-            ? "The conversation no longer fits the model's context window. Start a new conversation, or lower “Summarize at” in Settings → Agent."
-            : "The conversation no longer fits the model's context window. Turn on summarizing long conversations in Settings → Agent, or start a new conversation.",
+          info.provider !== 'anthropic'
+            ? `The conversation no longer fits ${info.label}'s context window. Start a new conversation.`
+            : settings.compaction.enabled
+              ? "The conversation no longer fits the model's context window. Start a new conversation, or lower “Summarize at” in Settings → Agent."
+              : "The conversation no longer fits the model's context window. Turn on summarizing long conversations in Settings → Agent, or start a new conversation.",
         );
       }
       if (calls.length === 0) {

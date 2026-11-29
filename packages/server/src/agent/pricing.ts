@@ -1,15 +1,21 @@
-import { AGENT_MODEL_RATES, type AgentModelRates, type AgentUsage } from '@mindxyz/shared';
+import type { AgentModelInfo, AgentModelRates, AgentUsage } from '@mindxyz/shared';
 
-/** Spending estimates for the caps, from the list prices in AGENT_MODEL_RATES. */
+/** Spending estimates for the caps, from the list prices of each model (Settings → Agent). */
 type Rates = AgentModelRates;
 
-const RATES: Record<string, Rates> = AGENT_MODEL_RATES;
-
 /**
- * A model not in the table (a refusal fallback can answer with another model): priced high on
- * purpose, so the caps stop early rather than late.
+ * A model not in the list (a Claude refusal fallback can answer with another model): priced high
+ * on purpose, so the caps stop early rather than late.
  */
-const UNKNOWN: Rates = { input: 5, output: 25, cacheWrite: 6.25, cacheRead: 0.5 };
+export const UNKNOWN_RATES: Rates = { input: 5, output: 25, cacheWrite: 6.25, cacheRead: 0.5 };
+
+/** The rates for a reply: the chosen model's, or another listed model's if it answered instead. */
+export function ratesFor(answeredBy: string, chosen: AgentModelInfo, all: AgentModelInfo[]): Rates {
+  if (answeredBy === chosen.id) return chosen.rates;
+  return (
+    all.find((m) => m.provider === chosen.provider && m.id === answeredBy)?.rates ?? UNKNOWN_RATES
+  );
+}
 
 interface TokenCounts {
   input_tokens: number;
@@ -38,8 +44,7 @@ const price = (r: Rates, u: TokenCounts) =>
     (u.cache_read_input_tokens ?? 0) * r.cacheRead) /
   1_000_000;
 
-export function costUsd(model: string, u: ResponseUsage): number {
-  const r = RATES[model] ?? UNKNOWN;
+export function costUsd(r: Rates, u: ResponseUsage): number {
   return price(r, u) + compactions(u).reduce((sum, c) => sum + price(r, c), 0);
 }
 
@@ -63,7 +68,7 @@ export const emptyUsage = (): AgentUsage => ({
 });
 
 /** Adds a response, compaction steps included (they are billed like any other tokens). */
-export function addUsage(total: AgentUsage, model: string, u: ResponseUsage): AgentUsage {
+export function addUsage(total: AgentUsage, rates: Rates, u: ResponseUsage): AgentUsage {
   const parts: TokenCounts[] = [u, ...compactions(u)];
   const sum = (f: (p: TokenCounts) => number | null | undefined) =>
     parts.reduce((n, p) => n + (f(p) ?? 0), 0);
@@ -72,7 +77,7 @@ export function addUsage(total: AgentUsage, model: string, u: ResponseUsage): Ag
     outputTokens: total.outputTokens + sum((p) => p.output_tokens),
     cacheReadTokens: total.cacheReadTokens + sum((p) => p.cache_read_input_tokens),
     cacheWriteTokens: total.cacheWriteTokens + sum((p) => p.cache_creation_input_tokens),
-    usd: total.usd + costUsd(model, u),
+    usd: total.usd + costUsd(rates, u),
     requests: total.requests + 1,
   };
 }
