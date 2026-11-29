@@ -12,6 +12,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   DEFAULT_AGENT_SETTINGS,
   type AgentEventRecord,
+  type AgentRestorePreview,
+  type AgentRewindResponse,
   type AgentSessionDetail,
   type AgentSettings,
   type AgentSpendingResponse,
@@ -514,6 +516,89 @@ for (const split of [false, true]) {
         4,
       );
     });
+
+    it('preview shows what Undo does; rewind undoes from a change on; the model is told', async () => {
+      mkdirSync(file('r'), { recursive: true });
+      writeFileSync(file('r/a.txt'), 'v1\n');
+      const id = await newSession('auto-edit');
+      const edit = (from: string, to: string) => ({
+        name: 'edit_file',
+        input: { path: 'r/a.txt', old_string: from, new_string: to },
+      });
+      script([{ tools: [edit('v1', 'v2')] }, { text: 'first done' }]);
+      await runToEnd(id, 'first');
+      script([
+        { tools: [edit('v2', 'v3')] },
+        { tools: [{ name: 'write_file', input: { path: 'r/new.txt', content: 'new\n' } }] },
+        { text: 'second done' },
+      ]);
+      await runToEnd(id, 'second');
+      const [s1, s2, s3] = (await results(id)).map((r) => r.snapshotId!);
+      expect(readFileSync(file('r/a.txt'), 'utf8')).toBe('v3\n');
+
+      const preview = async (sid: string) =>
+        (await api<AgentRestorePreview>('GET', `/api/agent/snapshots/${sid}/preview`)).body.steps;
+      const [restoreA] = await preview(s2!);
+      expect(restoreA).toMatchObject({ path: 'r/a.txt', action: 'restore', conflict: false });
+      expect(restoreA!.diff!.hunks.flatMap((h) => h.lines)).toEqual(['-v3', '+v2']);
+      expect(await preview(s3!)).toMatchObject([
+        { path: 'r/new.txt', action: 'delete', conflict: false, diff: { removed: 1, added: 0 } },
+      ]);
+
+      // The user edits the new file: rewinding stops there, before touching anything.
+      writeFileSync(file('r/new.txt'), 'mine\n');
+      expect((await preview(s3!))[0]).toMatchObject({ conflict: true });
+      const rewind = (sid: string, force = false) =>
+        api<AgentRewindResponse>('POST', `/api/agent/sessions/${id}/rewind`, {
+          snapshotId: sid,
+          force,
+        });
+      expect((await rewind(s1!)).body).toEqual({
+        undone: [],
+        stoppedAt: s3,
+        conflicts: ['r/new.txt'],
+      });
+      expect(readFileSync(file('r/a.txt'), 'utf8')).toBe('v3\n');
+      // Forced: every change from the first on, newest first.
+      expect((await rewind(s1!, true)).body).toEqual({
+        undone: [s3, s2, s1],
+        stoppedAt: null,
+        conflicts: [],
+      });
+      expect(readFileSync(file('r/a.txt'), 'utf8')).toBe('v1\n');
+      expect(existsSync(file('r/new.txt'))).toBe(false);
+      expect((await rewind(s1!)).body.undone).toEqual([]);
+      expect((await rewind('snap_0000000000000000')).status).toBe(404);
+
+      // The next message tells the model, once, in a system message after the user's.
+      script([{ text: 'noted' }]);
+      await runToEnd(id, 'third');
+      const last = fake.requests.at(-1)!.messages;
+      expect(last.at(-2)).toMatchObject({ role: 'user' });
+      expect(last.at(-1)).toMatchObject({ role: 'system' });
+      const note = String(last.at(-1)!.content);
+      expect(note).toMatch(/The user undid some of your file changes/);
+      expect(note).toContain('r/a.txt (your edit_file call)');
+      expect(note).toContain('r/new.txt (your write_file call)');
+      script([{ text: 'again' }]);
+      await runToEnd(id, 'fourth');
+      expect(fake.requests.at(-1)!.messages.at(-1)).toMatchObject({ role: 'user' });
+
+      // Not while the agent works.
+      const busy = await newSession('manual');
+      script([
+        { tools: [{ name: 'write_file', input: { path: 'r/b.txt', content: 'b' } }] },
+        { text: 'not written' },
+      ]);
+      await send(busy, 'write b');
+      const callId = await pendingCall(busy);
+      const refused = await api('POST', `/api/agent/sessions/${busy}/rewind`, {
+        snapshotId: 'snap_0000000000000000',
+      });
+      expect(refused.status).toBe(409);
+      await api('POST', `/api/agent/sessions/${busy}/approvals/${callId}`, { decision: 'deny' });
+      await waitFor(async () => (await detail(busy)).session.state === 'idle');
+    }, 30_000);
 
     it('binary files cannot be undone, so changing them always asks', async () => {
       writeFileSync(file('bin.dat'), Buffer.from([0, 1, 2, 3, 0, 255]));

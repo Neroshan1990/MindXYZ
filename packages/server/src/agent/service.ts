@@ -6,7 +6,9 @@ import {
   type AgentApprovalRequest,
   type AgentMode,
   type AgentModelRequest,
+  type AgentRestorePreview,
   type AgentRestoreResponse,
+  type AgentRewindResponse,
   type AgentToolSummary,
   type AgentUsage,
   type RunEndReason,
@@ -255,6 +257,56 @@ export class AgentService {
     return res;
   }
 
+  async previewRestore(snapshotId: string): Promise<AgentRestorePreview> {
+    const res = await this.snapshots.preview(snapshotId);
+    if (!res) throw new HttpError(404, 'No snapshot with that id');
+    return res;
+  }
+
+  /**
+   * Undo a change and every later one of the conversation, newest first. Stops at the first
+   * change whose files were edited since (unless forced), so files are never left half-way.
+   */
+  async rewind(
+    sessionId: string,
+    snapshotId: string,
+    force: boolean,
+  ): Promise<AgentRewindResponse> {
+    const s = this.session(sessionId);
+    if (this.runs.has(sessionId)) {
+      throw new HttpError(409, 'Wait until the agent has finished, or stop it, then rewind');
+    }
+    const ids = this.snapshots.rewindList(sessionId, snapshotId);
+    if (!ids) throw new HttpError(404, 'No change with that id in this conversation');
+    const undone: string[] = [];
+    for (const id of ids) {
+      const res = await this.snapshots.restore(id, force);
+      if (!res) continue;
+      s.emit({ type: 'restored', snapshotId: id, conflicts: res.conflicts });
+      if (res.conflicts.length) return { undone, stoppedAt: id, conflicts: res.conflicts };
+      undone.push(id);
+    }
+    return { undone, stoppedAt: null, conflicts: [] };
+  }
+
+  /** Changes the user undid since the model last heard from them, for the next system note. */
+  private undoneSinceLastMessage(s: AgentSession): string | null {
+    const lastUser = s.events.findLastIndex((r) => r.event.type === 'user');
+    const ids = new Set(
+      s.events
+        .slice(lastUser + 1)
+        .flatMap((r) =>
+          r.event.type === 'restored' && r.event.conflicts.length === 0 ? [r.event.snapshotId] : [],
+        ),
+    );
+    if (ids.size === 0) return null;
+    const snaps = this.snapshots.list(s.id).filter((x) => ids.has(x.id));
+    const lines = snaps.map((x) => `- ${x.paths.join(', ')} (your ${x.tool} call)`);
+    return lines.length
+      ? `The user undid some of your file changes. These are back as they were before your change:\n${lines.join('\n')}\nRead a file again before you rely on its contents.`
+      : null;
+  }
+
   // ---------------------------------------------------------------- runs
 
   /** Start a run for a new message; resolves when it has started (not finished). */
@@ -302,17 +354,29 @@ export class AgentService {
     });
   }
 
-  /** Tell the model the mode when it is new to it. Always right after a user message. */
-  private tellMode(s: AgentSession) {
+  /**
+   * Tell the model the mode when it is new to it, and `note` (changes the user undid) if any,
+   * in one system message. Always right after a user message or a tool result.
+   */
+  private tellMode(s: AgentSession, note: string | null = null) {
     const mode = this.allowedMode(s.mode);
-    if (s.toldMode === mode) return;
-    s.addMessage({ role: 'system', content: modeMessage(mode, s.toldMode === null) }, mode);
+    const parts = [
+      ...(s.toldMode === mode ? [] : [modeMessage(mode, s.toldMode === null)]),
+      ...(note ? [note] : []),
+    ];
+    if (parts.length === 0) return;
+    s.addMessage(
+      { role: 'system', content: parts.join('\n\n') },
+      s.toldMode === mode ? undefined : mode,
+    );
   }
 
   private async loop(s: AgentSession, run: Run, text: string, provider: Provider) {
     const at = () => new Date().toISOString();
     s.emit({ type: 'state', state: 'running' });
     s.answerDangling('Not run: the previous run ended before this call ran.');
+    // Read before the user event below moves the marker.
+    let undoneNote = this.undoneSinceLastMessage(s);
     s.emit({ type: 'run_start', at: at() });
     if (s.title === 'New session')
       s.emit({ type: 'title', title: text.replace(/\s+/g, ' ').slice(0, 60) });
@@ -352,7 +416,8 @@ export class AgentService {
         return this.end(s, 'cap', `Stopped at today's spending limit of $${caps.maxUsdPerDay}.`);
       }
 
-      this.tellMode(s);
+      this.tellMode(s, undoneNote);
+      undoneNote = null;
       let result;
       for (let attempt = 0; ; attempt++) {
         try {

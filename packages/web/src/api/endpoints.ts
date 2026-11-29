@@ -2,11 +2,15 @@ import type {
   AgentApprovalRequest,
   AgentMode,
   AgentModelRequest,
+  AgentRestorePreview,
   AgentRestoreResponse,
+  AgentRewindRequest,
+  AgentRewindResponse,
   AgentSessionDetail,
   AgentSessionInfo,
   AgentSessionsResponse,
   AgentSettings,
+  AgentSnapshotInfo,
   AgentSpendingResponse,
   AgentStatus,
   AuditResponse,
@@ -126,5 +130,13 @@ export const api = {
     ),
   agentRestore: (snapshotId: string, force = false) =>
     apiSend<AgentRestoreResponse>('POST', `/api/agent/snapshots/${snapshotId}/restore`, { force }),
+  agentSnapshots: (sessionId: string) =>
+    apiGet<{ snapshots: AgentSnapshotInfo[] }>(
+      `/api/agent/snapshots?${new URLSearchParams({ session: sessionId })}`,
+    ),
+  agentRestorePreview: (snapshotId: string) =>
+    apiGet<AgentRestorePreview>(`/api/agent/snapshots/${snapshotId}/preview`),
+  agentRewind: (sessionId: string, body: AgentRewindRequest) =>
+    apiSend<AgentRewindResponse>('POST', `/api/agent/sessions/${sessionId}/rewind`, body),
   agentEventsUrl: (id: string) => `/api/agent/sessions/${id}/events`,
 };

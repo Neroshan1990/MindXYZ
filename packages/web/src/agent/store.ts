@@ -34,6 +34,8 @@ interface AgentView {
    * so the mode picker, Send and the session controls wait, or they would act on that session.
    */
   switching: boolean;
+  /** The panel shows the conversation's file changes instead of the transcript. */
+  showChanges: boolean;
 }
 
 export type UsageView = Omit<Extract<AgentEvent, { type: 'usage' }>, 'type'>;
@@ -56,6 +58,7 @@ export const useAgent = create<AgentView>()(() => ({
   usage: null,
   error: '',
   switching: false,
+  showChanges: false,
 }));
 
 const set = useAgent.setState;
@@ -164,6 +167,7 @@ export async function openSession(id: string) {
     streamNotes: '',
     usage: null,
     error: '',
+    showChanges: false,
   });
   try {
     const d = await api.agentSession(id);

@@ -7,6 +7,7 @@ import {
   AgentModeRequest,
   AgentModelRequest,
   AgentRestoreRequest,
+  AgentRewindRequest,
   AgentSettings,
   CreateAgentSessionRequest,
   RenameAgentSessionRequest,
@@ -157,6 +158,24 @@ export function registerAgentRoutes(
   app.get('/api/agent/snapshots', async (req) => {
     const { session } = parseInput(SnapshotsQuery, req.query);
     return { snapshots: agent.snapshots.list(session) };
+  });
+
+  app.get('/api/agent/snapshots/:id/preview', async (req) => {
+    const { id } = parseInput(SnapshotParams, req.params);
+    return agent.previewRestore(id);
+  });
+
+  app.post('/api/agent/sessions/:id/rewind', async (req) => {
+    const { id } = parseInput(SessionParams, req.params);
+    const { snapshotId, force } = parseInput(AgentRewindRequest, req.body ?? {});
+    const res = await agent.rewind(id, snapshotId, force === true);
+    noteAuditDetail(req, {
+      session: id,
+      from: snapshotId,
+      undone: res.undone.length,
+      conflicts: res.conflicts,
+    });
+    return res;
   });
 
   app.post('/api/agent/snapshots/:id/restore', async (req) => {

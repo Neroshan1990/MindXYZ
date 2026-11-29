@@ -306,6 +306,35 @@ export interface AgentSpendingResponse {
   maxUsdPerDay: number;
 }
 
+/** What undoing one change would do to one path. */
+export interface AgentRestoreStep {
+  path: string;
+  action: 'restore' | 'recreate' | 'delete' | 'move back' | 'remove folder' | 'recreate folder';
+  /** From the file as it is now to the saved version (restore, recreate, delete). */
+  diff?: AgentDiff;
+  /** Changed after the agent's edit: Undo leaves it alone unless forced. */
+  conflict: boolean;
+}
+
+export interface AgentRestorePreview {
+  steps: AgentRestoreStep[];
+}
+
+export const AgentRewindRequest = z.object({
+  /** Undo this change and every later one of the conversation. */
+  snapshotId: z.string().regex(/^snap_[0-9a-f]{16}$/),
+  force: z.boolean().optional(),
+});
+export type AgentRewindRequest = z.infer<typeof AgentRewindRequest>;
+
+export interface AgentRewindResponse {
+  /** Snapshots undone, newest first. */
+  undone: string[];
+  /** Where it stopped: a change with files edited since (pass force to overwrite). */
+  stoppedAt: string | null;
+  conflicts: string[];
+}
+
 export interface AgentRestoreResponse {
   restored: string[];
   /** Paths changed after the agent's edit, left as they are (pass force to overwrite). */

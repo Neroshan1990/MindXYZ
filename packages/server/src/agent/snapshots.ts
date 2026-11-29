@@ -3,13 +3,16 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import type {
+  AgentRestorePreview,
   AgentRestoreResponse,
+  AgentRestoreStep,
   AgentSnapshotInfo,
   FileContent,
   FsEntry,
 } from '@mindxyz/shared';
 import { readJsonFile, writeJsonFile } from '../stateFile';
 import type { WorkspaceClient } from '../tools/workspaceClient';
+import { lineDiff } from './diff';
 import { normalizePath } from './policy';
 
 /**
@@ -303,6 +306,83 @@ export class SnapshotStore {
 
   // ---------------------------------------------------------------- restore
 
+  /**
+   * The conversation's changes from `fromId` on that are not undone yet, newest first: what a
+   * rewind to before `fromId` undoes. Null if `fromId` is not one of that conversation's.
+   */
+  rewindList(sessionId: string, fromId: string): string[] | null {
+    const mine = this.snapshots.filter((s) => s.sessionId === sessionId);
+    const at = mine.findIndex((s) => s.id === fromId);
+    if (at < 0) return null;
+    return mine
+      .slice(at)
+      .filter((s) => !s.restoredAt)
+      .map((s) => s.id)
+      .reverse();
+  }
+
+  /** The file as it is now, and whether it changed after the agent's change. */
+  private async current(e: Extract<Entry, { kind: 'file' }>, tool: string) {
+    const now = await this.readFile(e.path);
+    const exists = now.status < 400;
+    const changedSince = exists && e.etagAfter !== null && now.body.etag !== e.etagAfter;
+    // Deleted by the agent: it is gone now; anything there was put there later.
+    const changedAfterDelete = tool === 'delete' && exists;
+    return { now, exists, conflict: changedSince || changedAfterDelete };
+  }
+
+  /** What undoing a change would do, path by path, without doing it. */
+  async preview(id: string): Promise<AgentRestorePreview | null> {
+    const snap = this.snapshots.find((s) => s.id === id);
+    if (!snap) return null;
+    const steps: AgentRestoreStep[] = [];
+    for (const e of [...snap.entries].reverse()) {
+      if (e.kind === 'move') {
+        const back = await this.readFile(e.from);
+        steps.push({
+          path: `${e.to} → ${e.from}`,
+          action: 'move back',
+          conflict: back.status < 400,
+        });
+      } else if (e.kind === 'dir') {
+        if (e.existed) {
+          steps.push({ path: e.path, action: 'recreate folder', conflict: false });
+          continue;
+        }
+        const list = await this.get<FsEntry[]>(
+          `/api/fs/list?${new URLSearchParams({ path: e.path })}`,
+        );
+        if (list.status === 404) continue;
+        steps.push({
+          path: e.path,
+          action: 'remove folder',
+          conflict: list.status < 400 && list.body.length > 0,
+        });
+      } else {
+        const { now, exists, conflict } = await this.current(e, snap.tool);
+        const before = exists && now.body.content !== null ? now.body.content : null;
+        if (e.blob === null) {
+          if (!exists) continue;
+          steps.push({
+            path: e.path,
+            action: 'delete',
+            conflict,
+            ...(before === null ? {} : { diff: lineDiff(before, '') }),
+          });
+          continue;
+        }
+        const saved = this.getBlob(e.blob);
+        steps.push({
+          path: e.path,
+          action: exists ? 'restore' : 'recreate',
+          conflict: conflict || saved === null,
+          ...(saved === null ? {} : { diff: lineDiff(before, saved) }),
+        });
+      }
+    }
+    return { steps };
+  }
+
   async restore(id: string, force = false): Promise<AgentRestoreResponse | null> {
     const snap = this.snapshots.find((s) => s.id === id);
     if (!snap) return null;
@@ -339,12 +419,8 @@ export class SnapshotStore {
         const r = await send('POST', '/api/fs/delete', { path: e.path });
         if (r.status < 400) restored.push(e.path);
       } else if (e.kind === 'file') {
-        const now = await this.readFile(e.path);
-        const exists = now.status < 400;
-        const changedSince = exists && e.etagAfter !== null && now.body.etag !== e.etagAfter;
-        // Deleted by the agent: it is gone now; anything there was put there later.
-        const changedAfterDelete = snap.tool === 'delete' && exists;
-        if ((changedSince || changedAfterDelete) && !force) {
+        const { now, exists, conflict } = await this.current(e, snap.tool);
+        if (conflict && !force) {
           conflicts.push(e.path);
           continue;
         }

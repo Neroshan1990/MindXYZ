@@ -63,6 +63,20 @@ fs.writeFileSync(
         ],
       },
       {
+        when: 'Add a third line',
+        turns: [
+          {
+            tools: [
+              {
+                name: 'edit_file',
+                input: { path: 'agent.txt', old_string: 'TWO\n', new_string: 'TWO\nthree\n' },
+              },
+            ],
+          },
+          { text: 'Added line three.' },
+        ],
+      },
+      {
         when: 'Run the date',
         turns: [
           { tools: [{ name: 'run_command', input: { command: 'date' } }] },

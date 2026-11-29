@@ -2017,6 +2017,100 @@ select {
   justify-self: end;
 }
 
+/* ---- File changes of a conversation (agent/ChangesView.tsx) ---- */
+.agent-changes {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.agent-changes-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.change-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.change-group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+}
+.change-group-head p {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.change-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.change {
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.change[data-undone='true'] {
+  opacity: 0.7;
+}
+.change-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+}
+.change-paths {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.change-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.change-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.change-steps p {
+  margin: 0 0 4px;
+  overflow-wrap: anywhere;
+}
+.change-conflict {
+  color: var(--warn);
+  font-weight: 600;
+}
+@media (pointer: coarse) {
+  .change-actions .link {
+    min-height: var(--touch);
+  }
+}
+
 /* ---- Cost meter (composer) and spending chart (Settings → Agent) ---- */
 .agent-meter {
   max-height: 45vh;

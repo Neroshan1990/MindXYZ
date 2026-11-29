@@ -412,6 +412,50 @@ test('the model picker sets the model and effort for the next message', async ({
   await expect(effort).toHaveValue('low');
 });
 
+test('File changes lists the edits by message; preview, undo one, rewind the rest', async ({
+  page,
+}) => {
+  await login(page);
+  await openAgent(page);
+  await page.getByLabel('Agent mode', { exact: true }).selectOption('auto-edit');
+  await ask(page, 'Change agent.txt please');
+  await expect(transcript(page)).toContainText('Changed line two of agent.txt.');
+  await ask(page, 'Add a third line');
+  await expect(transcript(page)).toContainText('Added line three.');
+  expect(readWorkspace('agent.txt')).toBe('one\nTWO\nthree\n');
+
+  await page.getByRole('button', { name: 'Conversation actions' }).click();
+  await page.getByRole('menuitem', { name: 'File changes' }).click();
+  const view = page.getByRole('region', { name: 'File changes', exact: true });
+  await expect(view).toContainText('2 file changes');
+  const groups = view.locator('.change-group');
+  await expect(groups).toHaveCount(2);
+  // Newest message first.
+  await expect(groups.first()).toContainText('Add a third line');
+  await expect(groups.last()).toContainText('Change agent.txt please');
+
+  // Preview: what Undo does to the file as it is now.
+  const latest = groups.first().locator('.change');
+  await latest.getByRole('button', { name: 'Preview undo' }).click();
+  await expect(latest).toContainText('Puts back the earlier text of agent.txt');
+  await expect(latest.locator('.agent-diff-line.del .code')).toHaveText('three');
+  await latest.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(latest.locator('.chip', { hasText: 'Undone' })).toBeVisible();
+  await expect.poll(() => readWorkspace('agent.txt')).toBe('one\nTWO\n');
+
+  // Rewind to before the first message: its change is undone too.
+  await groups.last().getByRole('button', { name: 'Rewind to before this' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Undo 1 change?' });
+  await expect(dialog).toContainText('agent.txt');
+  await dialog.getByRole('button', { name: 'Rewind' }).click();
+  await expect.poll(() => readWorkspace('agent.txt')).toBe('one\ntwo\n');
+  await expect(view.locator('.change[data-undone="true"]')).toHaveCount(2);
+  await expect(groups.last().getByRole('button', { name: 'Rewind to before this' })).toBeDisabled();
+
+  await view.getByRole('button', { name: '← Conversation' }).click();
+  await expect(transcript(page)).toContainText('Added line three.');
+});
+
 test('the cost meter shows the run against its limits, and Settings shows spending by day', async ({
   page,
 }) => {
@@ -650,7 +694,7 @@ test('phone layout: the agent controls line up and are big enough to tap @phone'
   // Rename and Delete are in the ⋯ menu.
   await page.getByRole('button', { name: 'Conversation actions' }).tap();
   const menu = page.getByRole('menu');
-  await expect(menu.getByRole('menuitem')).toHaveText(['Rename', 'Delete']);
+  await expect(menu.getByRole('menuitem')).toHaveText(['File changes', 'Rename', 'Delete']);
   await menu.getByRole('menuitem', { name: 'Rename' }).tap();
   const dialog = page.getByRole('dialog', { name: 'Rename session' });
   await dialog.getByRole('textbox').fill('Phone chat');

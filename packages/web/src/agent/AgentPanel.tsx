@@ -14,7 +14,6 @@ import {
   AGENT_MODEL_RATES,
   AGENT_MODES,
   AGENT_MODE_LABELS,
-  type AgentDiff,
   type AgentEffort,
   type AgentEvent,
   type AgentMode,
@@ -28,7 +27,9 @@ import { openSettings } from '../settings/SettingsDialog';
 import { errorMessage, notify } from '../store';
 import { openMenu } from '../ui/ContextMenu';
 import { confirmDialog, promptDialog } from '../ui/dialogs';
+import { ChangesView } from './ChangesView';
 import { CostPanel, tokens, totalTokens, usd } from './CostMeter';
+import { DiffView, TOOL_LABELS } from './DiffView';
 import { CopyButton, Markdown } from './Markdown';
 import {
   decide,
@@ -45,22 +46,6 @@ import {
   useAgent,
   useCurrentSession,
 } from './store';
-
-const TOOL_LABELS: Record<string, string> = {
-  list_files: 'List',
-  read_file: 'Read',
-  find_files: 'Find files',
-  search_text: 'Search',
-  git_status: 'Git status',
-  git_diff: 'Git diff',
-  write_file: 'Write',
-  edit_file: 'Edit',
-  create_folder: 'New folder',
-  move: 'Move',
-  delete: 'Delete',
-  run_command: 'Run',
-  open_in_editor: 'Show',
-};
 
 const EMPTY_USAGE: AgentUsage = {
   inputTokens: 0,
@@ -99,63 +84,6 @@ function Summary({ name, s }: { name: string; s: AgentToolSummary }) {
       {s.cwd ? <span className="muted-text small"> in {s.cwd}</span> : null}
       {s.bytes !== undefined && <span className="muted-text small"> ({s.bytes} bytes)</span>}
     </span>
-  );
-}
-
-/** A file change as a unified diff: one line-number column (new numbers; old ones for removed lines). */
-function DiffView({ diff }: { diff: AgentDiff }) {
-  const rows: ReactNode[] = [];
-  diff.hunks.forEach((h, i) => {
-    if (i > 0 || h.oldStart > 1 || h.newStart > 1) {
-      rows.push(
-        <div key={`gap-${i}`} className="agent-diff-line gap" aria-hidden="true">
-          <span className="ln" />
-          <span className="sign" />
-          <span className="code">⋯</span>
-        </div>,
-      );
-    }
-    let o = h.oldStart;
-    let n = h.newStart;
-    h.lines.forEach((line, j) => {
-      const kind = line[0] === '+' ? 'add' : line[0] === '-' ? 'del' : 'same';
-      const no = kind === 'del' ? o : n;
-      if (kind !== 'add') o++;
-      if (kind !== 'del') n++;
-      rows.push(
-        <div key={`${i}-${j}`} className={`agent-diff-line ${kind}`}>
-          <span className="ln">{no}</span>
-          <span className="sign">{kind === 'add' ? '+' : kind === 'del' ? '−' : ''}</span>
-          <span className="code">{line.slice(1)}</span>
-        </div>,
-      );
-    });
-  });
-  const empty = diff.added === 0 && diff.removed === 0;
-  return (
-    <div className="agent-diff">
-      <div className="agent-diff-head small">
-        {diff.newFile && <span className="chip">New file</span>}
-        <span
-          className="agent-diff-stat"
-          aria-label={`${diff.added} added, ${diff.removed} removed`}
-        >
-          <span className="add">+{diff.added}</span> <span className="del">−{diff.removed}</span>
-        </span>
-        {diff.truncated && (
-          <span className="muted-text">Showing the first part of a long change</span>
-        )}
-      </div>
-      {empty ? (
-        <p className="small muted-text agent-diff-none">
-          {diff.newFile ? 'Creates an empty file.' : 'No change to the file’s text.'}
-        </p>
-      ) : (
-        <div className="agent-diff-body">
-          <div className="agent-diff-rows">{rows}</div>
-        </div>
-      )}
-    </div>
   );
 }
 
@@ -401,6 +329,7 @@ function SessionBar() {
   const current = useCurrentSession();
   const running = useAgent((s) => s.state !== 'idle');
   const switching = useAgent((s) => s.switching);
+  const showChanges = useAgent((s) => s.showChanges);
 
   const rename = async () => {
     if (!current) return;
@@ -429,6 +358,10 @@ function SessionBar() {
       r.left,
       r.bottom + 4,
       [
+        {
+          label: showChanges ? 'Conversation' : 'File changes',
+          action: () => useAgent.setState({ showChanges: !showChanges }),
+        },
         { label: 'Rename', action: () => void rename() },
         { label: 'Delete', action: () => void remove(), danger: true, disabled: running },
       ],
@@ -463,7 +396,7 @@ function SessionBar() {
         className="btn small agent-more"
         aria-label="Conversation actions"
         aria-haspopup="menu"
-        title="Rename or delete this conversation"
+        title="File changes, rename or delete"
         disabled={!current || switching}
         onClick={more}
       >
@@ -642,6 +575,7 @@ function Composer() {
 /** The agent: chat with Claude about the workspace; it acts through the same tools as MCP clients. */
 export function AgentPanel() {
   const status = useAgent((s) => s.status);
+  const showChanges = useAgent((s) => s.showChanges);
   const noKey = !!status && !status.hasKey;
 
   useEffect(() => {
@@ -669,7 +603,7 @@ export function AgentPanel() {
         </div>
       ) : (
         <>
-          <Transcript />
+          {showChanges ? <ChangesView /> : <Transcript />}
           <Composer />
         </>
       )}
