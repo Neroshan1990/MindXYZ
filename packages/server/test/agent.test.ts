@@ -351,10 +351,10 @@ for (const split of [false, true]) {
       ]);
       await runToEnd(id, 'second');
       const ev = await events(id);
-      // The size before comes from the last request before the summary (the first run's).
+      // What is known of the size before: it had passed the trigger.
       expect(ev.find((e) => e.type === 'compacted')).toMatchObject({
         summary: 'Summary: the user asked twice.',
-        contextBefore: 1000,
+        atLeast: 150_000,
       });
       // Opus 5.5: the reply (2,000 in, 100 out) $0.010, plus the summary step (4,000 in, 600 out)
       // $0.028, which the API reports only in usage.iterations. Context: the summarized prompt.

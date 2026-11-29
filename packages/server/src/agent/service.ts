@@ -418,6 +418,7 @@ export class AgentService {
 
       this.tellMode(s, undoneNote);
       undoneNote = null;
+      const compactAt = settings.compaction.enabled ? settings.compaction.triggerTokens : null;
       let result;
       for (let attempt = 0; ; attempt++) {
         try {
@@ -429,7 +430,7 @@ export class AgentService {
               system: SYSTEM_PROMPT,
               tools: this.tools,
               messages: s.messages,
-              compactAt: settings.compaction.enabled ? settings.compaction.triggerTokens : null,
+              compactAt,
             },
             {
               onText: (t) => s.emit({ type: 'text_delta', text: t }),
@@ -450,11 +451,10 @@ export class AgentService {
       // Server-side compaction: the API summarized what came before; say so in the transcript.
       const compaction = result.content.find((b) => b.type === 'compaction');
       if (compaction) {
-        const last = s.events.findLast((r) => r.event.type === 'usage')?.event;
         s.emit({
           type: 'compacted',
           summary: typeof compaction.content === 'string' ? compaction.content : null,
-          contextBefore: last?.type === 'usage' ? (last.context ?? null) : null,
+          atLeast: compactAt,
           at: at(),
         });
       }

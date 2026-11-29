@@ -282,8 +282,12 @@ export type AgentEvent =
       type: 'compacted';
       /** The summary the model goes on from; null if the API could not make one. */
       summary: string | null;
-      /** How large the conversation had grown, in tokens (the last request before it). */
-      contextBefore: number | null;
+      /**
+       * The trigger it passed, in tokens. The API reports the summarizing step's own usage, not
+       * the size of what it closed, and the request that crosses the trigger is the one that
+       * gets summarized, so no earlier size is a fair "before".
+       */
+      atLeast: number | null;
       at: string;
     }
   | {

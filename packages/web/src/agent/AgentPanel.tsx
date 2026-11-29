@@ -285,8 +285,7 @@ function Transcript() {
         <details key={seq} className="agent-compacted small">
           <summary>
             Earlier conversation summarized
-            {e.contextBefore ? ` (it had reached ${tokens(e.contextBefore)} tokens)` : ''}. Show
-            summary
+            {e.atLeast ? ` (it had passed ${tokens(e.atLeast)} tokens)` : ''}. Show summary
           </summary>
           <p className="agent-text">
             {e.summary ?? 'The API could not make a summary; the full conversation was kept.'}

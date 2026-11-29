@@ -422,7 +422,7 @@ test('a summarized conversation shows where, with the summary; Settings sets whe
   await ask(page, 'Keep going after a summary');
   await expect(transcript(page)).toContainText('Going on from the summary.');
   const marker = transcript(page).locator('.agent-compacted');
-  await expect(marker).toContainText('Earlier conversation summarized (it had reached 1k tokens)');
+  await expect(marker).toContainText('Earlier conversation summarized (it had passed 150k tokens)');
   const summary = marker.locator('p');
   await expect(summary).toBeHidden();
   await marker.locator('summary').click();
