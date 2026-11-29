@@ -1,21 +1,9 @@
-import type { AgentUsage } from '@mindxyz/shared';
+import { AGENT_MODEL_RATES, type AgentModelRates, type AgentUsage } from '@mindxyz/shared';
 
-/**
- * List prices in US dollars per million tokens (Claude API, standard speed), used to estimate
- * spending for the caps. Estimates only: the Anthropic console has the real bill.
- */
-interface Rates {
-  input: number;
-  output: number;
-  /** 5-minute cache writes, the kind this agent makes. */
-  cacheWrite: number;
-  cacheRead: number;
-}
+/** Spending estimates for the caps, from the list prices in AGENT_MODEL_RATES. */
+type Rates = AgentModelRates;
 
-const RATES: Record<string, Rates> = {
-  'claude-opus-5-5': { input: 4, output: 20, cacheWrite: 5, cacheRead: 0.2 },
-  'claude-sonnet-5-5': { input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.1 },
-};
+const RATES: Record<string, Rates> = AGENT_MODEL_RATES;
 
 /**
  * A model not in the table (a refusal fallback can answer with another model): priced high on

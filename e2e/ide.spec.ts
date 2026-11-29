@@ -363,7 +363,7 @@ test('a denied command is not run, and Stop ends a run', async ({ page }) => {
 test('in Plan mode the agent cannot change files', async ({ page }) => {
   await login(page);
   await openAgent(page);
-  await page.getByLabel('Agent mode').selectOption('plan');
+  await page.getByLabel('Agent mode', { exact: true }).selectOption('plan');
   await expect(transcript(page)).toContainText('Mode: Plan');
   await ask(page, 'Change agent.txt now');
   const row = toolRow(page, 'Edit');
@@ -372,11 +372,41 @@ test('in Plan mode the agent cannot change files', async ({ page }) => {
   expect(readWorkspace('agent.txt')).toBe('one\ntwo\n');
 });
 
+test('the model picker sets the model and effort for the next message', async ({ page }) => {
+  await login(page);
+  await openAgent(page);
+  const model = page.getByLabel('Agent model', { exact: true });
+  const effort = page.getByLabel('Agent effort', { exact: true });
+  await expect(model.locator('option')).toHaveText([
+    'Opus 5.5 · $4 / $20',
+    'Sonnet 5.5 · $2 / $10',
+  ]);
+  await model.selectOption('claude-sonnet-5-5');
+  await expect(transcript(page)).toContainText('Model: Claude Sonnet 5.5, medium effort');
+  await effort.selectOption('low');
+  await expect(transcript(page)).toContainText('Model: Claude Sonnet 5.5, low effort');
+
+  await ask(page, 'What is in agent.txt?');
+  await expect(transcript(page)).toContainText('agent.txt has two lines: one and two.');
+  const id = await page.locator('.agent-sessionbar select').inputValue();
+  const detail = await (await page.request.get(`/api/agent/sessions/${id}`)).json();
+  const answers = (detail as { events: { event: { type: string; model?: string } }[] }).events
+    .map((r) => r.event)
+    .filter((e) => e.type === 'assistant');
+  expect(answers.map((e) => e.model)).toEqual(['claude-sonnet-5-5', 'claude-sonnet-5-5']);
+
+  // Switching after replies says what it costs.
+  await model.selectOption('claude-opus-5-5');
+  await expect(page.locator('.toast')).toContainText('Opus 5.5 answers from your next message');
+  await expect(model).toHaveValue('claude-opus-5-5');
+  await expect(effort).toHaveValue('low');
+});
+
 test('while a new conversation opens, the mode picker and Send wait for it', async ({ page }) => {
   await login(page);
   await openAgent(page);
   const picker = page.locator('.agent-sessionbar select');
-  const mode = page.getByLabel('Agent mode');
+  const mode = page.getByLabel('Agent mode', { exact: true });
   const first = await picker.inputValue();
 
   // Hold the create request, as a slow connection would.

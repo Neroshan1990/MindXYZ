@@ -5,6 +5,7 @@ import {
   AgentApprovalRequest,
   AgentMessageRequest,
   AgentModeRequest,
+  AgentModelRequest,
   AgentRestoreRequest,
   AgentSettings,
   CreateAgentSessionRequest,
@@ -69,27 +70,27 @@ export function registerAgentRoutes(
   });
 
   app.get('/api/agent/sessions', async (): Promise<AgentSessionsResponse> => ({
-    sessions: agent.sessions.list().map((s) => s.info()),
+    sessions: agent.sessions.list().map((s) => agent.info(s)),
   }));
 
   app.post('/api/agent/sessions', async (req) => {
     const body = parseInput(CreateAgentSessionRequest, req.body ?? {});
     const s = agent.createSession(body.title, body.mode);
     noteAuditDetail(req, { session: s.id });
-    return { session: s.info() };
+    return { session: agent.info(s) };
   });
 
   app.get('/api/agent/sessions/:id', async (req): Promise<AgentSessionDetail> => {
     const { id } = parseInput(SessionParams, req.params);
     const s = agent.session(id);
-    return { session: s.info(), events: s.events, pending: agent.pendingIds(id) };
+    return { session: agent.info(s), events: s.events, pending: agent.pendingIds(id) };
   });
 
   app.patch('/api/agent/sessions/:id', async (req) => {
     const { id } = parseInput(SessionParams, req.params);
     const { title } = parseInput(RenameAgentSessionRequest, req.body);
     agent.rename(id, title);
-    return { session: agent.session(id).info() };
+    return { session: agent.info(agent.session(id)) };
   });
 
   app.delete('/api/agent/sessions/:id', async (req) => {
@@ -112,7 +113,15 @@ export function registerAgentRoutes(
     const { mode } = parseInput(AgentModeRequest, req.body);
     noteAuditDetail(req, { session: id, mode });
     agent.setMode(id, mode);
-    return { session: agent.session(id).info() };
+    return { session: agent.info(agent.session(id)) };
+  });
+
+  app.post('/api/agent/sessions/:id/model', async (req) => {
+    const { id } = parseInput(SessionParams, req.params);
+    const choice = parseInput(AgentModelRequest, req.body);
+    noteAuditDetail(req, { session: id, ...choice });
+    agent.setModel(id, choice);
+    return { session: agent.info(agent.session(id)) };
   });
 
   app.post('/api/agent/sessions/:id/stop', async (req) => {

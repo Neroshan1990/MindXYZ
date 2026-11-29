@@ -1921,6 +1921,13 @@ select {
   align-items: center;
   gap: 6px;
 }
+.agent-model-row {
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+.agent-model-row select {
+  max-width: 100%;
+}
 .agent-usage {
   flex: 1;
   min-width: 0;

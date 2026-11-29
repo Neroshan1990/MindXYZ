@@ -1,10 +1,17 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
+  AGENT_EFFORTS,
+  AGENT_EFFORT_LABELS,
+  AGENT_MODELS,
+  AGENT_MODEL_LABELS,
+  AGENT_MODEL_RATES,
   AGENT_MODES,
   AGENT_MODE_LABELS,
   type AgentDiff,
+  type AgentEffort,
   type AgentEvent,
   type AgentMode,
+  type AgentModel,
   type AgentToolSummary,
 } from '@mindxyz/shared';
 import { api } from '../api/endpoints';
@@ -22,6 +29,7 @@ import {
   renameSession,
   sendMessage,
   setMode,
+  setModelChoice,
   stopAgent,
   useAgent,
   useCurrentSession,
@@ -326,6 +334,12 @@ function Transcript() {
           Mode: {AGENT_MODE_LABELS[e.mode]}
         </p>,
       );
+    } else if (e.type === 'model') {
+      items.push(
+        <p key={seq} className="agent-line small">
+          Model: {AGENT_MODEL_LABELS[e.model]}, {AGENT_EFFORT_LABELS[e.effort].toLowerCase()} effort
+        </p>,
+      );
     } else if (e.type === 'run_end' && (e.reason !== 'done' || e.message)) {
       const what = {
         done: '',
@@ -443,6 +457,69 @@ function SessionBar() {
   );
 }
 
+const modelName = (m: AgentModel) => AGENT_MODEL_LABELS[m].replace(/^Claude /, '');
+
+/** What a switch in the middle of a conversation costs, in plain words. */
+function switchNote(from: AgentModel, to: AgentModel): string {
+  const base = `${modelName(to)} answers from your next message. The prompt cache starts over, so that message costs more.`;
+  return from === 'claude-opus-5-5' && to === 'claude-sonnet-5-5'
+    ? `${base} ${modelName(to)} can't read ${modelName(from)}'s earlier reasoning, so it works from the conversation itself.`
+    : base;
+}
+
+/** The model and effort of the open conversation, from its next message on. */
+function ModelPicker({ locked }: { locked: boolean }) {
+  const current = useCurrentSession();
+  const status = useAgent((s) => s.status);
+  const hasReplies = useAgent((s) => s.events.some((r) => r.event.type === 'assistant'));
+  const model: AgentModel = current?.model ?? status?.settings.model ?? AGENT_MODELS[0];
+  const effort: AgentEffort = current?.effort ?? status?.settings.effort ?? 'medium';
+  const disabled = !current || locked;
+  const title = locked
+    ? 'Applies from the next message; wait for the agent to finish'
+    : 'Applies from the next message. Prices are per million tokens, input / output.';
+
+  const change = async (next: { model: AgentModel; effort: AgentEffort }) => {
+    if (!(await setModelChoice(next))) return;
+    if (hasReplies && next.model !== model) notify(switchNote(model, next.model));
+  };
+
+  return (
+    <div className="agent-composer-row agent-model-row">
+      <label className="agent-mode" title={title}>
+        <span className="small muted-text">Model</span>
+        <select
+          aria-label="Agent model"
+          value={model}
+          disabled={disabled}
+          onChange={(e) => void change({ model: e.target.value as AgentModel, effort })}
+        >
+          {AGENT_MODELS.map((m) => (
+            <option key={m} value={m}>
+              {`${modelName(m)} · $${AGENT_MODEL_RATES[m].input} / $${AGENT_MODEL_RATES[m].output}`}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="agent-mode" title={title}>
+        <span className="small muted-text">Effort</span>
+        <select
+          aria-label="Agent effort"
+          value={effort}
+          disabled={disabled}
+          onChange={(e) => void change({ model, effort: e.target.value as AgentEffort })}
+        >
+          {AGENT_EFFORTS.map((x) => (
+            <option key={x} value={x}>
+              {AGENT_EFFORT_LABELS[x]}
+            </option>
+          ))}
+        </select>
+      </label>
+    </div>
+  );
+}
+
 function Composer() {
   const [text, setText] = useState('');
   const state = useAgent((s) => s.state);
@@ -479,6 +556,7 @@ function Composer() {
           }
         }}
       />
+      <ModelPicker locked={running || switching} />
       <div className="agent-composer-row">
         <label className="agent-mode">
           <span className="small muted-text">Mode</span>

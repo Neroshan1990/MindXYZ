@@ -1,6 +1,7 @@
 import type {
   AgentApprovalRequest,
   AgentMode,
+  AgentModelRequest,
   AgentRestoreResponse,
   AgentSessionDetail,
   AgentSessionInfo,
@@ -111,6 +112,8 @@ export const api = {
     apiSend<{ ok: true }>('POST', `/api/agent/sessions/${id}/messages`, { text }),
   agentMode: (id: string, mode: AgentMode) =>
     apiSend<{ session: AgentSessionInfo }>('POST', `/api/agent/sessions/${id}/mode`, { mode }),
+  agentModel: (id: string, choice: AgentModelRequest) =>
+    apiSend<{ session: AgentSessionInfo }>('POST', `/api/agent/sessions/${id}/model`, choice),
   agentStop: (id: string) =>
     apiSend<{ stopped: boolean }>('POST', `/api/agent/sessions/${id}/stop`, {}),
   agentDecide: (id: string, callId: string, body: AgentApprovalRequest) =>

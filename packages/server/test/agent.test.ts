@@ -378,6 +378,57 @@ for (const split of [false, true]) {
       expect(JSON.stringify(results[0])).toContain('stopped the agent');
     });
 
+    it('each conversation keeps its own model and effort, from its next message on', async () => {
+      await settings({ model: 'claude-sonnet-5-5', effort: 'low' });
+      const id = await newSession();
+      expect((await detail(id)).session).toMatchObject({
+        model: 'claude-sonnet-5-5',
+        effort: 'low',
+      });
+      // A later change to the default leaves this conversation as it was.
+      await settings({ model: 'claude-opus-5-5', effort: 'high' });
+      expect((await detail(id)).session).toMatchObject({ model: 'claude-sonnet-5-5' });
+      script([{ text: 'one' }]);
+      await runToEnd(id, 'first');
+      expect(fake.requests[0]).toMatchObject({ model: 'claude-sonnet-5-5', effort: 'low' });
+
+      const switched = await api<{ session: Record<string, unknown> }>(
+        'POST',
+        `/api/agent/sessions/${id}/model`,
+        { model: 'claude-opus-5-5', effort: 'max' },
+      );
+      expect(switched.status).toBe(200);
+      expect(switched.body.session).toMatchObject({ model: 'claude-opus-5-5', effort: 'max' });
+      expect((await events(id)).at(-1)).toMatchObject({
+        type: 'model',
+        model: 'claude-opus-5-5',
+        effort: 'max',
+      });
+      script([{ text: 'two' }]);
+      await runToEnd(id, 'second');
+      // The new model gets the whole conversation, unchanged (append-only across the switch).
+      expect(fake.requests[0]).toMatchObject({ model: 'claude-opus-5-5', effort: 'max' });
+      expect(JSON.stringify(fake.requests[0]!.messages)).toContain('first');
+
+      const bad = await api('POST', `/api/agent/sessions/${id}/model`, {
+        model: 'gpt-5',
+        effort: 'low',
+      });
+      expect(bad.status).toBe(400);
+
+      // Locked while a run is going: a run keeps the model it started with.
+      script([{ text: 'slow', delayMs: 20_000 }]);
+      await send(id, 'third');
+      await waitFor(async () => fake.requests.length > 0);
+      const locked = await api('POST', `/api/agent/sessions/${id}/model`, {
+        model: 'claude-sonnet-5-5',
+        effort: 'low',
+      });
+      expect(locked.status).toBe(409);
+      await api('POST', `/api/agent/sessions/${id}/stop`, {});
+      expect((await detail(id)).session).toMatchObject({ model: 'claude-opus-5-5' });
+    });
+
     it('Stop ends a model request and a running command', async () => {
       await settings({ allowAuto: true });
       const id = await newSession('auto');
@@ -561,5 +612,32 @@ describe('agent sessions on disk', () => {
     expect(again.events.at(-1)!.event).toMatchObject({ type: 'run_end', reason: 'interrupted' });
     // Repaired once: loading again adds nothing.
     expect(new SessionStore(dir, () => {}).get(s.id)!.messages).toHaveLength(3);
+  });
+
+  it('a conversation keeps its model and effort across a restart; older files follow Settings', () => {
+    const dir = tempDir('mx-agent-model-');
+    const store = new SessionStore(dir, () => {});
+    const a = store.create('manual', undefined, { model: 'claude-sonnet-5-5', effort: 'low' });
+    const b = store.create('manual', undefined, { model: 'claude-sonnet-5-5', effort: 'low' });
+    b.emit({
+      type: 'model',
+      model: 'claude-opus-5-5',
+      effort: 'xhigh',
+      at: new Date().toISOString(),
+    });
+    const old = store.create('manual'); // as written before sessions had a model
+
+    const again = new SessionStore(dir, () => {});
+    const defaults = { model: 'claude-opus-5-5', effort: 'medium' } as const;
+    expect(again.get(a.id)!.info(defaults)).toMatchObject({
+      model: 'claude-sonnet-5-5',
+      effort: 'low',
+    });
+    expect(again.get(b.id)!.info(defaults)).toMatchObject({
+      model: 'claude-opus-5-5',
+      effort: 'xhigh',
+    });
+    expect(again.get(old.id)!.info(defaults)).toMatchObject(defaults);
+    expect(again.get(old.id)!.choice).toBeNull();
   });
 });

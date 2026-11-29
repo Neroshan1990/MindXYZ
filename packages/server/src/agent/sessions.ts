@@ -1,13 +1,16 @@
 import { randomBytes } from 'node:crypto';
 import { appendFileSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
-import type {
-  AgentEvent,
-  AgentEventRecord,
-  AgentMode,
-  AgentSessionInfo,
-  AgentSessionState,
-  AgentUsage,
+import {
+  DEFAULT_AGENT_SETTINGS,
+  type AgentEffort,
+  type AgentEvent,
+  type AgentEventRecord,
+  type AgentMode,
+  type AgentModel,
+  type AgentSessionInfo,
+  type AgentSessionState,
+  type AgentUsage,
 } from '@mindxyz/shared';
 import { emptyUsage } from './pricing';
 import type { ContentBlock, ProviderMessage } from './provider';
@@ -16,7 +19,7 @@ import { isToolUse } from './provider';
 /**
  * Agent sessions, one append-only JSONL file each (DATA_DIR/agent/sessions/<id>.jsonl, mode 600).
  * Lines are never rewritten:
- * - meta: the session's id and creation time
+ * - meta: the session's id, creation time, mode, and model and effort (older files: none)
  * - msg: one message exactly as sent to the model (assistant content verbatim, thinking included),
  *   so history replays byte for byte
  * - ev: one event for the UI (with its seq)
@@ -26,8 +29,21 @@ import { isToolUse } from './provider';
 export const MAX_SESSIONS = 200;
 export const MAX_SESSION_BYTES = 20 * 1024 * 1024;
 
+/** A conversation's own model and effort. */
+export interface ModelChoice {
+  model: AgentModel;
+  effort: AgentEffort;
+}
+
 type Line =
-  | { k: 'meta'; id: string; createdAt: string; mode: AgentMode }
+  | {
+      k: 'meta';
+      id: string;
+      createdAt: string;
+      mode: AgentMode;
+      model?: AgentModel;
+      effort?: AgentEffort;
+    }
   | { k: 'msg'; msg: ProviderMessage; mode?: AgentMode }
   | { k: 'ev'; seq: number; event: AgentEvent };
 
@@ -40,6 +56,8 @@ export class AgentSession {
   title = 'New session';
   updatedAt: string;
   mode: AgentMode;
+  /** The conversation's own model and effort; null = follow Settings (sessions from before). */
+  choice: ModelChoice | null = null;
   usage: AgentUsage = emptyUsage();
   state: AgentSessionState = 'idle';
   readonly messages: ProviderMessage[] = [];
@@ -71,7 +89,18 @@ export class AgentSession {
 
   /** Called once for a new session. */
   writeMeta() {
-    this.write({ k: 'meta', id: this.id, createdAt: this.createdAt, mode: this.mode });
+    this.write({
+      k: 'meta',
+      id: this.id,
+      createdAt: this.createdAt,
+      mode: this.mode,
+      ...(this.choice ?? {}),
+    });
+  }
+
+  /** The model and effort the next request uses. */
+  modelChoice(defaults: ModelChoice): ModelChoice {
+    return this.choice ?? { model: defaults.model, effort: defaults.effort };
   }
 
   addMessage(msg: ProviderMessage, mode?: AgentMode) {
@@ -98,16 +127,19 @@ export class AgentSession {
     if ('at' in event) this.updatedAt = event.at;
     if (event.type === 'title') this.title = event.title;
     if (event.type === 'mode') this.mode = event.mode;
+    if (event.type === 'model') this.choice = { model: event.model, effort: event.effort };
     if (event.type === 'usage') this.usage = event.session;
   }
 
-  info(): AgentSessionInfo {
+  /** `defaults`: Settings → Agent, for sessions without their own model. */
+  info(defaults: ModelChoice = DEFAULT_AGENT_SETTINGS): AgentSessionInfo {
     return {
       id: this.id,
       title: this.title,
       createdAt: this.createdAt,
       updatedAt: this.updatedAt,
       mode: this.mode,
+      ...this.modelChoice(defaults),
       state: this.state,
       usage: this.usage,
     };
@@ -128,6 +160,7 @@ export class AgentSession {
       }
       if (line.k === 'meta') {
         s = new AgentSession(line.id, line.createdAt, line.mode, file);
+        if (line.model && line.effort) s.choice = { model: line.model, effort: line.effort };
       } else if (!s) {
         return null;
       } else if (line.k === 'msg') {
@@ -230,7 +263,7 @@ export class SessionStore {
     return this.sessions.size;
   }
 
-  create(mode: AgentMode, title?: string): AgentSession {
+  create(mode: AgentMode, title?: string, choice?: ModelChoice): AgentSession {
     let id: string;
     do id = `as_${randomBytes(8).toString('hex')}`;
     while (this.sessions.has(id));
@@ -240,6 +273,7 @@ export class SessionStore {
       file = path.join(this.dir, `${id}.jsonl`);
     }
     const s = new AgentSession(id, new Date().toISOString(), mode, file);
+    if (choice) s.choice = { model: choice.model, effort: choice.effort };
     s.writeMeta();
     if (title) s.emit({ type: 'title', title });
     this.sessions.set(id, s);

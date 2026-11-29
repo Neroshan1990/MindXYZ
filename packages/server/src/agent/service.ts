@@ -5,6 +5,7 @@ import {
   TOKEN_SCOPES,
   type AgentApprovalRequest,
   type AgentMode,
+  type AgentModelRequest,
   type AgentRestoreResponse,
   type AgentToolSummary,
   type AgentUsage,
@@ -153,7 +154,13 @@ export class AgentService {
     if (this.sessions.size >= MAX_SESSIONS) {
       throw new HttpError(409, `At most ${MAX_SESSIONS} sessions; delete some first`);
     }
-    return this.sessions.create(this.allowedMode(mode ?? this.settings.get().defaultMode), title);
+    const settings = this.settings.get();
+    return this.sessions.create(this.allowedMode(mode ?? settings.defaultMode), title, settings);
+  }
+
+  /** A session as listed, with Settings filling in what it doesn't choose itself. */
+  info(s: AgentSession) {
+    return s.info(this.settings.get());
   }
 
   session(id: string): AgentSession {
@@ -186,6 +193,20 @@ export class AgentService {
     }
     const s = this.session(id);
     if (s.mode !== mode) s.emit({ type: 'mode', mode, at: new Date().toISOString() });
+  }
+
+  /**
+   * The model and effort for this conversation's next messages. Not during a run: a run keeps the
+   * model it started with. Switching is allowed by the API at any point; the cost is a new prompt
+   * cache, and a move down (Opus to Sonnet) leaves the earlier model's thinking out of those turns.
+   */
+  setModel(id: string, choice: AgentModelRequest) {
+    const s = this.session(id);
+    if (this.runs.has(id))
+      throw new HttpError(409, 'Wait for the agent to finish, or stop it first');
+    const now = s.modelChoice(this.settings.get());
+    if (now.model === choice.model && now.effort === choice.effort && s.choice) return;
+    s.emit({ type: 'model', ...choice, at: new Date().toISOString() });
   }
 
   updateSettings(next: AgentSettings) {
@@ -300,6 +321,8 @@ export class AgentService {
 
     let usage: AgentUsage = emptyUsage();
     let cutTurns = 0;
+    // One model for the whole run (the picker is locked while it runs).
+    const { model, effort } = s.modelChoice(this.settings.get());
     for (;;) {
       const settings = this.settings.get();
       const { caps } = settings;
@@ -335,8 +358,8 @@ export class AgentService {
         try {
           result = await provider.turn(
             {
-              model: settings.model,
-              effort: settings.effort,
+              model,
+              effort,
               maxTokens: MAX_TOKENS,
               system: SYSTEM_PROMPT,
               tools: this.tools,

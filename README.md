@@ -207,8 +207,9 @@ Claude Desktop and other clients that only start local programs use the bridge, 
 
 The **Agent** panel (✦ in the activity bar, or _Agent_ in the phone's bottom bar) is Claude working in your workspace. It runs on the server, with the same 13 tools as MCP clients, and keeps going if you close the browser. Your API key is never sent to the browser.
 
-1. **Setup:** add `ANTHROPIC_API_KEY` in Settings → API keys. Model, effort, limits and rules are in Settings → Agent. The defaults are Claude Opus 5.5, `medium` effort and Manual mode.
+1. **Setup:** add `ANTHROPIC_API_KEY` in Settings → API keys. Limits, rules and the default model and effort are in Settings → Agent. The defaults are Claude Opus 5.5, `medium` effort and Manual mode.
 2. **Use:** write a message and send it (Ctrl+Enter). You see its progress notes, each tool call and the reply as they arrive. **Stop** ends the run at any point, a command it started included.
+   - **Model and effort** are chosen per conversation, above the message box: Opus 5.5 ($4 / $20 per million input / output tokens) or Sonnet 5.5 ($2 / $10), and effort from Low to Max. A new conversation starts with the Settings default. A change applies from the next message and is locked while the agent works. Switching in the middle of a conversation is allowed, but the prompt cache starts over, so that message costs more. Going from Opus to Sonnet also leaves Opus's earlier reasoning out of Sonnet's replies; the conversation itself is kept.
 3. **Replies** are formatted: headings, lists, tables, and code blocks in the editor's colors with a **Copy** button (**Copy reply** copies the whole reply as Markdown). A file path in a reply, like `src/app.ts:42`, opens that file at that line. Web links open in a new tab; other kinds of links are shown as text, and images in replies are never loaded, so text the agent read can't make your browser contact another site on its own.
 
 | Mode      | Reads and searches | File changes, Show in IDE | Commands      |

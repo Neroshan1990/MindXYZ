@@ -32,9 +32,34 @@ export const AGENT_MODEL_LABELS: Record<AgentModel, string> = {
   'claude-sonnet-5-5': 'Claude Sonnet 5.5',
 };
 
+/**
+ * List prices in US dollars per million tokens (Claude API, standard speed): the cost estimates
+ * for the caps, and the hint in the model picker. The Anthropic console has the real bill.
+ */
+export interface AgentModelRates {
+  input: number;
+  output: number;
+  /** 5-minute cache writes, the kind this agent makes. */
+  cacheWrite: number;
+  cacheRead: number;
+}
+
+export const AGENT_MODEL_RATES: Record<AgentModel, AgentModelRates> = {
+  'claude-opus-5-5': { input: 4, output: 20, cacheWrite: 5, cacheRead: 0.2 },
+  'claude-sonnet-5-5': { input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.1 },
+};
+
 export const AGENT_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 export const AgentEffort = z.enum(AGENT_EFFORTS);
 export type AgentEffort = z.infer<typeof AgentEffort>;
+
+export const AGENT_EFFORT_LABELS: Record<AgentEffort, string> = {
+  low: 'Low',
+  medium: 'Medium',
+  high: 'High',
+  xhigh: 'Extra high',
+  max: 'Max',
+};
 
 /**
  * A rule: `tool(pattern)` or `tool` (any input); `*` as the tool means every tool. The pattern
@@ -113,6 +138,10 @@ export type AgentMessageRequest = z.infer<typeof AgentMessageRequest>;
 
 export const AgentModeRequest = z.object({ mode: AgentMode });
 
+/** The model and effort of one conversation, from its next message on. */
+export const AgentModelRequest = z.object({ model: AgentModel, effort: AgentEffort });
+export type AgentModelRequest = z.infer<typeof AgentModelRequest>;
+
 export const AgentApprovalRequest = z.object({
   decision: z.enum(['allow', 'deny']),
   /** With allow: also add an allow rule for exactly this path or command. */
@@ -146,6 +175,9 @@ export interface AgentSessionInfo {
   createdAt: string;
   updatedAt: string;
   mode: AgentMode;
+  /** What the next message uses: the conversation's own choice, else Settings → Agent. */
+  model: AgentModel;
+  effort: AgentEffort;
   state: AgentSessionState;
   usage: AgentUsage;
 }
@@ -197,6 +229,8 @@ export type RunEndReason = 'done' | 'stopped' | 'cap' | 'refusal' | 'error' | 'i
 export type AgentEvent =
   | { type: 'user'; text: string; at: string }
   | { type: 'mode'; mode: AgentMode; at: string }
+  /** The conversation switched model or effort (from its next message). */
+  | { type: 'model'; model: AgentModel; effort: AgentEffort; at: string }
   | { type: 'title'; title: string }
   | { type: 'run_start'; at: string }
   /** Streamed reply text and progress notes (not saved; the finished message is). */

@@ -3,6 +3,7 @@ import type {
   AgentEvent,
   AgentEventRecord,
   AgentMode,
+  AgentModelRequest,
   AgentSessionInfo,
   AgentSessionState,
   AgentStatus,
@@ -97,6 +98,13 @@ function apply(rec: { seq: number | null; event: AgentEvent }) {
     case 'mode':
       set((s) => ({
         sessions: s.sessions.map((x) => (x.id === s.currentId ? { ...x, mode: e.mode } : x)),
+      }));
+      break;
+    case 'model':
+      set((s) => ({
+        sessions: s.sessions.map((x) =>
+          x.id === s.currentId ? { ...x, model: e.model, effort: e.effort } : x,
+        ),
       }));
       break;
     default:
@@ -221,6 +229,20 @@ export async function setMode(mode: AgentMode) {
     set((s) => ({ sessions: s.sessions.map((x) => (x.id === id ? session : x)) }));
   } catch (err) {
     notify(errorMessage(err), 'error');
+  }
+}
+
+/** The model and effort for the open conversation's next messages. Returns whether it changed. */
+export async function setModelChoice(choice: AgentModelRequest): Promise<boolean> {
+  const id = get().currentId;
+  if (!id || get().switching) return false;
+  try {
+    const { session } = await api.agentModel(id, choice);
+    set((s) => ({ sessions: s.sessions.map((x) => (x.id === id ? session : x)) }));
+    return true;
+  } catch (err) {
+    notify(errorMessage(err), 'error');
+    return false;
   }
 }
 
