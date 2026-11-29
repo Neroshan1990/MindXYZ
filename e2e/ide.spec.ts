@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import {
   CONFLICT_FILE,
   PASSWORD,
@@ -300,6 +300,11 @@ async function ask(page: Page, text: string) {
 }
 
 const transcript = (page: Page) => page.locator('.agent-transcript');
+const rect = async (l: Locator) => {
+  const b = await l.boundingBox();
+  if (!b) throw new Error('not visible');
+  return b;
+};
 const toolRow = (page: Page, chip: string) =>
   page
     .locator('.agent-tool')
@@ -381,6 +386,11 @@ test('the model picker sets the model and effort for the next message', async ({
     'Opus 5.5 · $4 / $20',
     'Sonnet 5.5 · $2 / $10',
   ]);
+  // A wide panel has the three pickers on one row.
+  const mode = page.getByLabel('Agent mode', { exact: true });
+  const tops = await Promise.all([model, effort, mode].map(async (l) => (await rect(l)).y));
+  expect(Math.max(...tops) - Math.min(...tops)).toBeLessThan(1);
+
   await model.selectOption('claude-sonnet-5-5');
   await expect(transcript(page)).toContainText('Model: Claude Sonnet 5.5, medium effort');
   await effort.selectOption('low');
@@ -533,6 +543,93 @@ test('phone layout: a diff in an approval scrolls inside its box @phone', async 
   await row.getByRole('button', { name: 'Deny' }).tap();
   await expect(row.locator('.agent-tool-status')).toHaveText('Declined');
   expect(() => readWorkspace('wide.txt')).toThrow();
+});
+
+test('phone layout: the agent controls line up and are big enough to tap @phone', async ({
+  page,
+}) => {
+  await login(page);
+  await page.locator('.bottomnav').getByRole('button', { name: /Agent/ }).tap();
+  await newConversation(page);
+  const model = await rect(page.getByLabel('Agent model', { exact: true }));
+  const effort = await rect(page.getByLabel('Agent effort', { exact: true }));
+  const mode = await rect(page.getByLabel('Agent mode', { exact: true }));
+  const send = await rect(page.getByRole('button', { name: 'Send' }));
+  // Model and Effort share a row; Mode starts under Model; Send sits on Mode's row.
+  expect(Math.abs(model.y - effort.y)).toBeLessThan(1);
+  expect(mode.y).toBeGreaterThanOrEqual(model.y + model.height);
+  expect(Math.abs(mode.x - model.x)).toBeLessThan(1);
+  expect(Math.abs(send.y + send.height - (mode.y + mode.height))).toBeLessThan(1);
+  // The model's name and prices fit in its select.
+  const fits = await page.getByLabel('Agent model', { exact: true }).evaluate((el) => {
+    const s = el as HTMLSelectElement;
+    const ctx = document.createElement('canvas').getContext('2d')!;
+    const cs = getComputedStyle(s);
+    ctx.font = `${cs.fontSize} ${cs.fontFamily}`;
+    const text = ctx.measureText(s.selectedOptions[0]?.text ?? '').width;
+    return text + parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) <= s.clientWidth;
+  });
+  expect(fits).toBe(true);
+
+  // Touch targets are at least 44px tall, and text is 16px so iOS does not zoom on focus.
+  for (const l of [
+    page.getByRole('button', { name: 'New', exact: true }),
+    page.getByRole('button', { name: 'Conversation actions' }),
+    page.getByRole('button', { name: 'Send' }),
+    page.getByLabel('Agent session'),
+    page.getByLabel('Agent model', { exact: true }),
+  ]) {
+    expect((await rect(l)).height).toBeGreaterThanOrEqual(44);
+  }
+  const fontSize = (l: Locator) => l.evaluate((el) => getComputedStyle(el).fontSize);
+  expect(await fontSize(page.getByLabel('Message to the agent'))).toBe('16px');
+  expect(await fontSize(page.getByLabel('Agent mode', { exact: true }))).toBe('16px');
+
+  // While the keyboard is open, the pickers step aside; the box and Send stay.
+  await page.evaluate(() => document.documentElement.classList.add('keyboard-open'));
+  await expect(page.getByLabel('Agent model', { exact: true })).toBeHidden();
+  await expect(page.getByLabel('Agent mode', { exact: true })).toBeHidden();
+  await expect(page.getByLabel('Message to the agent')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Send' })).toBeVisible();
+  await page.evaluate(() => document.documentElement.classList.remove('keyboard-open'));
+  await expect(page.getByLabel('Agent mode', { exact: true })).toBeVisible();
+
+  // Rename and Delete are in the ⋯ menu.
+  await page.getByRole('button', { name: 'Conversation actions' }).tap();
+  const menu = page.getByRole('menu');
+  await expect(menu.getByRole('menuitem')).toHaveText(['Rename', 'Delete']);
+  await menu.getByRole('menuitem', { name: 'Rename' }).tap();
+  const dialog = page.getByRole('dialog', { name: 'Rename session' });
+  await dialog.getByRole('textbox').fill('Phone chat');
+  await dialog.getByRole('button', { name: 'Rename' }).tap();
+  await expect(page.getByLabel('Agent session').locator('option:checked')).toHaveText('Phone chat');
+});
+
+test('phone layout: with a long diff, Approve and Deny stay in view @phone', async ({ page }) => {
+  await page.setViewportSize({ width: 412, height: 640 });
+  await login(page);
+  await page.locator('.bottomnav').getByRole('button', { name: /Agent/ }).tap();
+  await newConversation(page);
+  await page.getByLabel('Message to the agent').fill('Write a long file');
+  await page.getByRole('button', { name: 'Send' }).tap();
+  const row = toolRow(page, 'Write');
+  await expect(row.locator('.agent-tool-status')).toHaveText('Waiting for you');
+  await expect(row.locator('.agent-diff-stat')).toHaveText('+80 −0');
+  const deny = row.getByRole('button', { name: 'Deny' });
+  expect((await rect(deny)).height).toBeGreaterThanOrEqual(44);
+
+  // The card is taller than the transcript. Scroll to its top: the buttons are still in view.
+  const area = await rect(transcript(page));
+  expect((await rect(row)).height).toBeGreaterThan(area.height);
+  await row.evaluate((el) => el.scrollIntoView({ block: 'start' }));
+  const head = await rect(row.locator('.agent-tool-head'));
+  expect(head.y).toBeGreaterThanOrEqual(area.y - 1);
+  const b = await rect(deny);
+  expect(b.y).toBeGreaterThanOrEqual(area.y);
+  expect(b.y + b.height).toBeLessThanOrEqual(area.y + area.height + 1);
+  await deny.tap();
+  await expect(row.locator('.agent-tool-status')).toHaveText('Declined');
+  expect(() => readWorkspace('long.txt')).toThrow();
 });
 
 test('phone layout: the agent is one of the views @phone', async ({ page }) => {

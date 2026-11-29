@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+  type ReactNode,
+} from 'react';
 import {
   AGENT_EFFORTS,
   AGENT_EFFORT_LABELS,
@@ -18,6 +25,7 @@ import { api } from '../api/endpoints';
 import { openFile } from '../editor/session';
 import { openSettings } from '../settings/SettingsDialog';
 import { errorMessage, notify } from '../store';
+import { openMenu } from '../ui/ContextMenu';
 import { confirmDialog, promptDialog } from '../ui/dialogs';
 import { CopyButton, Markdown } from './Markdown';
 import {
@@ -409,6 +417,20 @@ function SessionBar() {
     });
     if (ok) await deleteSession(current.id);
   };
+  // Rename and Delete live in a menu (a bottom sheet on phones), so the picker keeps its room.
+  const more = (e: ReactMouseEvent<HTMLButtonElement>) => {
+    if (!current) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    openMenu(
+      r.left,
+      r.bottom + 4,
+      [
+        { label: 'Rename', action: () => void rename() },
+        { label: 'Delete', action: () => void remove(), danger: true, disabled: running },
+      ],
+      current.title,
+    );
+  };
 
   return (
     <div className="agent-sessionbar">
@@ -433,26 +455,16 @@ function SessionBar() {
       >
         New
       </button>
-      {current && (
-        <>
-          <button
-            className="btn small"
-            disabled={switching}
-            onClick={() => void rename()}
-            title="Rename session"
-          >
-            Rename
-          </button>
-          <button
-            className="btn small"
-            disabled={running || switching}
-            onClick={() => void remove()}
-            title="Delete session"
-          >
-            Delete
-          </button>
-        </>
-      )}
+      <button
+        className="btn small agent-more"
+        aria-label="Conversation actions"
+        aria-haspopup="menu"
+        title="Rename or delete this conversation"
+        disabled={!current || switching}
+        onClick={more}
+      >
+        ⋯
+      </button>
     </div>
   );
 }
@@ -485,8 +497,8 @@ function ModelPicker({ locked }: { locked: boolean }) {
   };
 
   return (
-    <div className="agent-composer-row agent-model-row">
-      <label className="agent-mode" title={title}>
+    <>
+      <label className="agent-pick agent-pick-model" title={title}>
         <span className="small muted-text">Model</span>
         <select
           aria-label="Agent model"
@@ -501,7 +513,7 @@ function ModelPicker({ locked }: { locked: boolean }) {
           ))}
         </select>
       </label>
-      <label className="agent-mode" title={title}>
+      <label className="agent-pick agent-pick-effort" title={title}>
         <span className="small muted-text">Effort</span>
         <select
           aria-label="Agent effort"
@@ -516,7 +528,7 @@ function ModelPicker({ locked }: { locked: boolean }) {
           ))}
         </select>
       </label>
-    </div>
+    </>
   );
 }
 
@@ -556,9 +568,10 @@ function Composer() {
           }
         }}
       />
-      <ModelPicker locked={running || switching} />
-      <div className="agent-composer-row">
-        <label className="agent-mode">
+      {/* One grid, so labels and controls line up at any width (see .agent-controls). */}
+      <div className="agent-controls">
+        <ModelPicker locked={running || switching} />
+        <label className="agent-pick agent-pick-mode">
           <span className="small muted-text">Mode</span>
           <select
             aria-label="Agent mode"
@@ -584,12 +597,12 @@ function Composer() {
               : ''}
         </span>
         {running ? (
-          <button className="btn danger" onClick={() => void stopAgent()}>
+          <button className="btn danger agent-send" onClick={() => void stopAgent()}>
             Stop
           </button>
         ) : (
           <button
-            className="btn primary"
+            className="btn primary agent-send"
             disabled={!text.trim() || switching}
             onClick={() => void submit()}
           >
@@ -604,6 +617,7 @@ function Composer() {
 /** The agent: chat with Claude about the workspace; it acts through the same tools as MCP clients. */
 export function AgentPanel() {
   const status = useAgent((s) => s.status);
+  const noKey = !!status && !status.hasKey;
 
   useEffect(() => {
     void initAgent();
@@ -611,10 +625,11 @@ export function AgentPanel() {
 
   return (
     <div className="agent-panel">
-      <div className="explorer-header">
+      <div className="explorer-header agent-header">
         <h2>Agent</h2>
+        {!noKey && <SessionBar />}
       </div>
-      {status && !status.hasKey ? (
+      {noKey ? (
         <div className="agent-nokey">
           <p>
             The agent uses Claude through your Anthropic API key. Add <code>ANTHROPIC_API_KEY</code>{' '}
@@ -629,7 +644,6 @@ export function AgentPanel() {
         </div>
       ) : (
         <>
-          <SessionBar />
           <Transcript />
           <Composer />
         </>

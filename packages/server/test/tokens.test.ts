@@ -57,7 +57,8 @@ describe('access token store', () => {
     expect(statSync(file).mode & 0o777).toBe(0o600);
     const text = readFileSync(file, 'utf8');
     expect(text).not.toContain(token);
-    expect(text).not.toContain(token.split('_')[2]);
+    // The secret is everything after "mxt_<id>_"; base64url may itself contain "_".
+    expect(text).not.toContain(token.slice('mxt_12345678_'.length));
 
     const reloaded = new TokenStore(dir);
     expect(reloaded.verify(token)?.name).toBe('kept');

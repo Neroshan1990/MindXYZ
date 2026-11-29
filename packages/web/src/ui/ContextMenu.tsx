@@ -65,6 +65,7 @@ export function ContextMenu() {
             key={item.label}
             role="menuitem"
             className={item.danger ? 'danger' : ''}
+            disabled={item.disabled}
             onClick={() => {
               closeMenu();
               item.action();

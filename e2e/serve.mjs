@@ -89,6 +89,23 @@ fs.writeFileSync(
         ],
       },
       {
+        when: 'Write a long file',
+        turns: [
+          {
+            tools: [
+              {
+                name: 'write_file',
+                input: {
+                  path: 'long.txt',
+                  content: Array.from({ length: 80 }, (_, i) => `line ${i + 1}`).join('\n') + '\n',
+                },
+              },
+            ],
+          },
+          { text: 'Not written.' },
+        ],
+      },
+      {
         when: 'Show me formatting',
         turns: [
           {

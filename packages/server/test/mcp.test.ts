@@ -272,7 +272,8 @@ for (const split of [false, true]) {
       expect(tokens.tokens.find((t) => t.name === 'reader')?.lastUsedAt).not.toBeNull();
       const file = path.join(dataDir, 'tokens.json');
       expect(statSync(file).mode & 0o777).toBe(0o600);
-      expect(readFileSync(file, 'utf8')).not.toContain(token.split('_')[2]);
+      // The secret is everything after "mxt_<id>_"; base64url may itself contain "_".
+      expect(readFileSync(file, 'utf8')).not.toContain(token.slice('mxt_12345678_'.length));
     });
 
     it('managing tokens needs a browser session and the CSRF header', async () => {

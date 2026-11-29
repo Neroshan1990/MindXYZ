@@ -41,6 +41,7 @@ export interface MenuItem {
   label: string;
   action: () => void;
   danger?: boolean;
+  disabled?: boolean;
 }
 
 export interface State {
