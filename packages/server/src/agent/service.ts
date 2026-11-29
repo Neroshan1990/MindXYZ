@@ -13,7 +13,9 @@ import {
 import type { AuditLog } from '../audit';
 import { HttpError } from '../http';
 import type { ToolRegistry, ToolResult } from '../tools';
+import { planEdit } from '../tools/fsTools';
 import type { WorkspaceClient } from '../tools/workspaceClient';
+import { lineDiff } from './diff';
 import { alwaysRuleFor, decide, isCompoundCommand } from './policy';
 import { addUsage, emptyUsage, totalTokens } from './pricing';
 import { modeMessage, SYSTEM_PROMPT } from './prompt';
@@ -100,6 +102,28 @@ export function summarize(name: string, input: unknown): AgentToolSummary {
     if (s('new_string') !== undefined) out.newText = clip(s('new_string')!, 1200);
   }
   return out;
+}
+
+/**
+ * The change a write_file or edit_file call would make, from the file as the undo snapshot saw
+ * it. Undefined when that isn't known: another tool, an unreadable file, or an edit that would
+ * fail anyway (the tool then says why).
+ */
+export function previewDiff(name: string, input: unknown, capture: Capture | null) {
+  if ((name !== 'write_file' && name !== 'edit_file') || !capture?.ok) return undefined;
+  const entry = capture.entries[0];
+  if (entry?.kind !== 'file') return undefined;
+  const before = entry.blob === null ? null : (capture.blobs.get(entry.blob) ?? null);
+  if (entry.blob !== null && before === null) return undefined;
+  const o = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
+  if (name === 'write_file') {
+    return typeof o.content === 'string' ? lineDiff(before, o.content) : undefined;
+  }
+  if (before === null || typeof o.old_string !== 'string' || typeof o.new_string !== 'string') {
+    return undefined;
+  }
+  const plan = planEdit(before, entry.path, o.old_string, o.new_string, o.replace_all === true);
+  return plan.ok ? lineDiff(before, plan.content) : undefined;
 }
 
 export class AgentService {
@@ -434,6 +458,13 @@ export class AgentService {
       if (!capture.ok && decision.action === 'allow') decision = { action: 'ask' };
     }
     const canUndo = capture?.ok === true;
+    const diff = previewDiff(call.name, call.input, capture);
+    if (diff) {
+      // The diff shows the same text, in place: no need to keep it twice.
+      summary.diff = diff;
+      delete summary.oldText;
+      delete summary.newText;
+    }
     const always = alwaysRuleFor(call.name, call.input);
     const canAlways =
       always !== null &&

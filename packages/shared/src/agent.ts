@@ -154,7 +154,29 @@ export interface AgentSessionsResponse {
   sessions: AgentSessionInfo[];
 }
 
-/** What a tool call is about, for the UI and approvals (never file contents). */
+/** One part of a diff: lines starting with ' ' (unchanged), '-' (removed) or '+' (added). */
+export interface AgentDiffHunk {
+  /** 1-based line numbers of the hunk's first line in the old and the new file. */
+  oldStart: number;
+  newStart: number;
+  lines: string[];
+}
+
+/** What a file change does, worked out before it runs, with a few lines of context. */
+export interface AgentDiff {
+  /** The file does not exist yet. */
+  newFile: boolean;
+  added: number;
+  removed: number;
+  /** Only the first part is shown (a long change). */
+  truncated: boolean;
+  hunks: AgentDiffHunk[];
+}
+
+/**
+ * What a tool call is about, for the UI and approvals. Stored with the session (mode 600, server
+ * only): edit previews include lines of the file.
+ */
 export interface AgentToolSummary {
   path?: string;
   to?: string;
@@ -165,6 +187,8 @@ export interface AgentToolSummary {
   bytes?: number;
   oldText?: string;
   newText?: string;
+  /** write_file and edit_file: the change as a diff, when the file could be read. */
+  diff?: AgentDiff;
 }
 
 export type RunEndReason = 'done' | 'stopped' | 'cap' | 'refusal' | 'error' | 'interrupted';

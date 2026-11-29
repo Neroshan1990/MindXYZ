@@ -1741,6 +1741,86 @@ select {
 .agent-new {
   border-left: 3px solid var(--ok);
 }
+
+/* A proposed file change, as a unified diff. Scrolls inside its box, never the page. */
+.agent-diff {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--surface);
+}
+.agent-diff-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--border);
+}
+.agent-diff-stat {
+  font-family: var(--font-mono);
+}
+.agent-diff-stat .add {
+  color: var(--ok);
+}
+.agent-diff-stat .del {
+  color: var(--bad);
+}
+.agent-diff-none {
+  margin: 0;
+  padding: 6px 8px;
+}
+.agent-diff-body {
+  max-height: 360px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.agent-diff-rows {
+  display: table;
+  min-width: 100%;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.agent-diff-line {
+  display: table-row;
+}
+.agent-diff-line > span {
+  display: table-cell;
+  white-space: pre;
+}
+.agent-diff-line .ln {
+  min-width: 3ch;
+  padding: 0 6px;
+  text-align: right;
+  color: var(--muted);
+  user-select: none;
+}
+.agent-diff-line .sign {
+  width: 1.5ch;
+  padding-right: 4px;
+  user-select: none;
+}
+.agent-diff-line .code {
+  width: 100%;
+  padding-right: 8px;
+}
+.agent-diff-line.add {
+  background: color-mix(in srgb, var(--ok) 14%, transparent);
+}
+.agent-diff-line.add .sign {
+  color: var(--ok);
+}
+.agent-diff-line.del {
+  background: color-mix(in srgb, var(--bad) 14%, transparent);
+}
+.agent-diff-line.del .sign {
+  color: var(--bad);
+}
+.agent-diff-line.gap > span {
+  color: var(--muted);
+  background: var(--surface-2);
+}
 .agent-tool {
   padding: 6px 8px;
   border: 1px solid var(--border);

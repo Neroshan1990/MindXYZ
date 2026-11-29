@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   AGENT_MODES,
   AGENT_MODE_LABELS,
+  type AgentDiff,
   type AgentEvent,
   type AgentMode,
   type AgentToolSummary,
@@ -81,6 +82,63 @@ function Summary({ name, s }: { name: string; s: AgentToolSummary }) {
   );
 }
 
+/** A file change as a unified diff: one line-number column (new numbers; old ones for removed lines). */
+function DiffView({ diff }: { diff: AgentDiff }) {
+  const rows: ReactNode[] = [];
+  diff.hunks.forEach((h, i) => {
+    if (i > 0 || h.oldStart > 1 || h.newStart > 1) {
+      rows.push(
+        <div key={`gap-${i}`} className="agent-diff-line gap" aria-hidden="true">
+          <span className="ln" />
+          <span className="sign" />
+          <span className="code">⋯</span>
+        </div>,
+      );
+    }
+    let o = h.oldStart;
+    let n = h.newStart;
+    h.lines.forEach((line, j) => {
+      const kind = line[0] === '+' ? 'add' : line[0] === '-' ? 'del' : 'same';
+      const no = kind === 'del' ? o : n;
+      if (kind !== 'add') o++;
+      if (kind !== 'del') n++;
+      rows.push(
+        <div key={`${i}-${j}`} className={`agent-diff-line ${kind}`}>
+          <span className="ln">{no}</span>
+          <span className="sign">{kind === 'add' ? '+' : kind === 'del' ? '−' : ''}</span>
+          <span className="code">{line.slice(1)}</span>
+        </div>,
+      );
+    });
+  });
+  const empty = diff.added === 0 && diff.removed === 0;
+  return (
+    <div className="agent-diff">
+      <div className="agent-diff-head small">
+        {diff.newFile && <span className="chip">New file</span>}
+        <span
+          className="agent-diff-stat"
+          aria-label={`${diff.added} added, ${diff.removed} removed`}
+        >
+          <span className="add">+{diff.added}</span> <span className="del">−{diff.removed}</span>
+        </span>
+        {diff.truncated && (
+          <span className="muted-text">Showing the first part of a long change</span>
+        )}
+      </div>
+      {empty ? (
+        <p className="small muted-text agent-diff-none">
+          {diff.newFile ? 'Creates an empty file.' : 'No change to the file’s text.'}
+        </p>
+      ) : (
+        <div className="agent-diff-body">
+          <div className="agent-diff-rows">{rows}</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 type CallEvent = Extract<AgentEvent, { type: 'tool_call' }>;
 type ResultEvent = Extract<AgentEvent, { type: 'tool_result' }>;
 
@@ -148,7 +206,8 @@ function ToolCall({
         <Summary name={call.name} s={call.summary} />
         <span className="agent-tool-status small">{status}</span>
       </div>
-      {call.summary.oldText !== undefined && (pending || open) && (
+      {call.summary.diff && (pending || open) && <DiffView diff={call.summary.diff} />}
+      {!call.summary.diff && call.summary.oldText !== undefined && (pending || open) && (
         <div className="agent-edit">
           <pre className="agent-old">{call.summary.oldText}</pre>
           <pre className="agent-new">{call.summary.newText}</pre>

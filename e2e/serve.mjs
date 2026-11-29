@@ -72,6 +72,23 @@ fs.writeFileSync(
       { when: 'Take your time', turns: [{ text: 'Thinking hard', delayMs: 20000 }] },
       { when: 'Hello from the phone', turns: [{ text: 'Hi! The phone layout works.' }] },
       {
+        when: 'Write a wide file',
+        turns: [
+          {
+            tools: [
+              {
+                name: 'write_file',
+                input: {
+                  path: 'wide.txt',
+                  content: `short line\n${'a-very-long-line-'.repeat(20)}\nend\n`,
+                },
+              },
+            ],
+          },
+          { text: 'Not written.' },
+        ],
+      },
+      {
         when: 'Show me formatting',
         turns: [
           {

@@ -137,6 +137,49 @@ export const writeFile = defineTool({
 
 const count = (haystack: string, needle: string) => haystack.split(needle).length - 1;
 
+/**
+ * edit_file's replacement, without the write: also used to preview an edit before it runs.
+ * Returns the new content and the number of replacements, or why it can't be done.
+ */
+export function planEdit(
+  content: string,
+  path: string,
+  oldString: string,
+  newString: string,
+  replaceAll = false,
+): { ok: true; content: string; n: number } | { ok: false; message: string } {
+  if (oldString === newString)
+    return { ok: false, message: 'old_string and new_string are the same.' };
+  let oldS = oldString;
+  let newS = newString;
+  let n = count(content, oldS);
+  // Files with Windows line endings: match text written with \n.
+  if (n === 0 && content.includes('\r\n') && oldS.includes('\n')) {
+    oldS = oldS.replace(/\r?\n/g, '\r\n');
+    newS = newS.replace(/\r?\n/g, '\r\n');
+    n = count(content, oldS);
+  }
+  if (n === 0) {
+    return {
+      ok: false,
+      message: `old_string was not found in ${path}. Read the file again and copy the text exactly.`,
+    };
+  }
+  if (n > 1 && !replaceAll) {
+    return {
+      ok: false,
+      message:
+        `old_string appears ${n} times in ${path}. Include more surrounding text to make it ` +
+        'unique, or set replace_all.',
+    };
+  }
+  return {
+    ok: true,
+    content: replaceAll ? content.split(oldS).join(newS) : content.replace(oldS, () => newS),
+    n,
+  };
+}
+
 export const editFile = defineTool({
   name: 'edit_file',
   title: 'Edit part of a file',
@@ -158,29 +201,9 @@ export const editFile = defineTool({
     if (old_string === new_string) throw new ToolError('old_string and new_string are the same.');
     const file = await read(ctx, path);
     if (file.content === null) throw new ToolError(`${path} is not a text file.`);
-    let oldS = old_string;
-    let newS = new_string;
-    let n = count(file.content, oldS);
-    // Files with Windows line endings: match text written with \n.
-    if (n === 0 && file.content.includes('\r\n') && oldS.includes('\n')) {
-      oldS = oldS.replace(/\r?\n/g, '\r\n');
-      newS = newS.replace(/\r?\n/g, '\r\n');
-      n = count(file.content, oldS);
-    }
-    if (n === 0) {
-      throw new ToolError(
-        `old_string was not found in ${path}. Read the file again and copy the text exactly.`,
-      );
-    }
-    if (n > 1 && !replace_all) {
-      throw new ToolError(
-        `old_string appears ${n} times in ${path}. Include more surrounding text to make it ` +
-          'unique, or set replace_all.',
-      );
-    }
-    const content = replace_all
-      ? file.content.split(oldS).join(newS)
-      : file.content.replace(oldS, () => newS);
+    const plan = planEdit(file.content, path, old_string, new_string, replace_all);
+    if (!plan.ok) throw new ToolError(plan.message);
+    const { content, n } = plan;
     const res = await write(ctx, path, content, file.etag);
     return {
       text: `Edited ${res.path}: ${n} replacement${n === 1 ? '' : 's'}. New etag ${res.etag}.`,

@@ -162,7 +162,16 @@ for (const split of [false, true]) {
       expect(call).toMatchObject({
         decision: 'ask',
         canUndo: true,
-        summary: { path: 'new.txt', bytes: 4 },
+        summary: {
+          path: 'new.txt',
+          bytes: 4,
+          diff: {
+            newFile: true,
+            added: 1,
+            removed: 0,
+            hunks: [{ oldStart: 1, newStart: 1, lines: ['+new'] }],
+          },
+        },
       });
       expect((await detail(id)).session.state).toBe('waiting');
       expect(existsSync(file('new.txt'))).toBe(false);
@@ -173,6 +182,21 @@ for (const split of [false, true]) {
         return p && p !== first ? p : undefined;
       });
       expect(readFileSync(file('new.txt'), 'utf8')).toBe('new\n');
+      // The edit is shown as a diff of the file, in place of the bare old and new text.
+      const edit = (await events(id)).find((e) => e.type === 'tool_call' && e.id === second);
+      expect(edit).toMatchObject({
+        summary: {
+          path: 'a.txt',
+          diff: {
+            newFile: false,
+            added: 1,
+            removed: 1,
+            truncated: false,
+            hunks: [{ oldStart: 1, newStart: 1, lines: ['-hello', '+HELLO', ' world'] }],
+          },
+        },
+      });
+      expect(edit && edit.type === 'tool_call' && edit.summary.oldText).toBeUndefined();
       await api('POST', `/api/agent/sessions/${id}/approvals/${second}`, {
         decision: 'deny',
         reason: 'not now',

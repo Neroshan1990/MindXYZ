@@ -325,7 +325,13 @@ test('an agent edit waits for approval, and Undo puts the file back', async ({ p
   await ask(page, 'Change agent.txt please');
   const row = toolRow(page, 'Edit');
   await expect(row.locator('.agent-tool-status')).toHaveText('Waiting for you');
-  await expect(row.locator('.agent-new')).toHaveText('TWO');
+  // The approval shows the change as a diff of the file, with its context and line numbers.
+  const diff = row.locator('.agent-diff');
+  await expect(diff.locator('.agent-diff-stat')).toHaveText('+1 −1');
+  await expect(diff.locator('.agent-diff-line.same .code')).toHaveText('one');
+  await expect(diff.locator('.agent-diff-line.del .code')).toHaveText('two');
+  await expect(diff.locator('.agent-diff-line.add .code')).toHaveText('TWO');
+  await expect(diff.locator('.agent-diff-line.add .ln')).toHaveText('2');
   await expect(row).toContainText('This change can be undone.');
   expect(readWorkspace('agent.txt')).toBe('one\ntwo\n');
   await row.getByRole('button', { name: 'Approve', exact: true }).click();
@@ -474,6 +480,29 @@ test('phone layout: formatted replies fit the screen @phone', async ({ page }) =
   const box = await reply.boundingBox();
   const width = page.viewportSize()!.width;
   expect(box!.x + box!.width).toBeLessThanOrEqual(width);
+});
+
+test('phone layout: a diff in an approval scrolls inside its box @phone', async ({ page }) => {
+  await login(page);
+  await page.locator('.bottomnav').getByRole('button', { name: /Agent/ }).tap();
+  await newConversation(page);
+  await page.getByLabel('Message to the agent').fill('Write a wide file');
+  await page.getByRole('button', { name: 'Send' }).tap();
+  const row = toolRow(page, 'Write');
+  await expect(row.locator('.agent-tool-status')).toHaveText('Waiting for you');
+  const diff = row.locator('.agent-diff');
+  await expect(diff.locator('.chip')).toHaveText('New file');
+  await expect(diff.locator('.agent-diff-stat')).toHaveText('+3 −0');
+  const body = diff.locator('.agent-diff-body');
+  const inner = await body.evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(inner).toBeGreaterThan(0);
+  const pageOverflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(pageOverflow).toBeLessThanOrEqual(0);
+  await row.getByRole('button', { name: 'Deny' }).tap();
+  await expect(row.locator('.agent-tool-status')).toHaveText('Declined');
+  expect(() => readWorkspace('wide.txt')).toThrow();
 });
 
 test('phone layout: the agent is one of the views @phone', async ({ page }) => {
