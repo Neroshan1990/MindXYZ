@@ -9,6 +9,7 @@ import {
   type AgentSettings,
   type AgentStatus,
 } from '@mindxyz/shared';
+import { SpendingChart } from '../agent/CostMeter';
 import { useAgent } from '../agent/store';
 import { api } from '../api/endpoints';
 import { errorMessage } from '../store';
@@ -153,6 +154,10 @@ export function AgentSection() {
         </p>
       )}
 
+      <p className="small">Spending</p>
+      <SpendingChart />
+
+      <p className="small">Limits</p>
       <div className="agent-caps">
         {CAPS.map((c) => (
           <label key={c.key} className="small">

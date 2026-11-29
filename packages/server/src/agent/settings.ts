@@ -65,6 +65,16 @@ export class SpendLedger {
     return this.days[SpendLedger.day(now)] ?? 0;
   }
 
+  /** The last `count` UTC days ending today, oldest first; days without spending are 0. */
+  history(count: number, now = Date.now()): { day: string; usd: number }[] {
+    const out: { day: string; usd: number }[] = [];
+    for (let i = count - 1; i >= 0; i--) {
+      const day = SpendLedger.day(now - i * 86_400_000);
+      out.push({ day, usd: this.days[day] ?? 0 });
+    }
+    return out;
+  }
+
   add(usd: number, now = Date.now()) {
     const day = SpendLedger.day(now);
     const next = { ...this.days, [day]: (this.days[day] ?? 0) + usd };

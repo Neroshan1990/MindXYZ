@@ -2004,9 +2004,199 @@ select {
   text-align: right;
   line-height: 1.3;
 }
+.agent-usage.link {
+  color: var(--muted);
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+.agent-usage.link[aria-expanded='true'] {
+  color: var(--text);
+}
 .agent-send {
   grid-area: send;
   justify-self: end;
+}
+
+/* ---- Cost meter (composer) and spending chart (Settings → Agent) ---- */
+.agent-meter {
+  max-height: 45vh;
+  overflow: auto;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.meter-group {
+  margin: 0 0 4px;
+  font-weight: 600;
+}
+.meter-group:not(:first-child) {
+  margin-top: 10px;
+}
+/* Meter list: name and figure on one line, the bar under them, bars aligned. */
+.meter-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.meter-list + .meter-list {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.meter-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 3px 8px;
+  font-size: 12px;
+}
+.meter-figure {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.meter-flag {
+  margin-left: 6px;
+  font-weight: 600;
+}
+.meter-row[data-level='near'] .meter-flag {
+  color: var(--warn);
+}
+.meter-row[data-level='over'] .meter-flag {
+  color: var(--bad);
+}
+.meter-track {
+  grid-column: 1 / -1;
+  height: 6px;
+  border-radius: 3px;
+  /* a light step of the fill's own hue */
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  overflow: hidden;
+}
+.meter-fill {
+  height: 100%;
+  min-width: 0;
+  border-radius: 3px;
+  background: var(--accent);
+}
+.meter-row[data-level='near'] .meter-track {
+  background: color-mix(in srgb, var(--warn) 18%, transparent);
+}
+.meter-row[data-level='near'] .meter-fill {
+  background: var(--warn);
+}
+.meter-row[data-level='over'] .meter-track {
+  background: color-mix(in srgb, var(--bad) 18%, transparent);
+}
+.meter-row[data-level='over'] .meter-fill {
+  background: var(--bad);
+}
+.meter-split {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 6px 12px;
+  margin: 0;
+}
+.meter-split dt {
+  color: var(--muted);
+}
+.meter-split dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.meter-note {
+  margin: 8px 0 0;
+}
+
+.spend {
+  margin-bottom: 12px;
+}
+.spend-head {
+  margin: 0 0 6px;
+}
+.spend-plot {
+  position: relative;
+  height: 120px;
+  padding-top: 16px;
+  border-bottom: 1px solid var(--border);
+}
+.spend-axis {
+  position: absolute;
+  top: 0;
+  left: 0;
+  font-variant-numeric: tabular-nums;
+}
+.spend-cols {
+  display: flex;
+  height: 100%;
+  gap: 2px;
+}
+/* The whole column is the hit target; the bar inside it is the mark. */
+.spend-col {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  border-radius: 4px 4px 0 0;
+  outline-offset: 0;
+}
+.spend-col.active {
+  background: var(--hover);
+}
+.spend-bar {
+  width: 100%;
+  max-width: 24px;
+  min-height: 2px;
+  border-radius: 4px 4px 0 0;
+  background: var(--accent);
+}
+.spend-cap {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 1px dashed var(--muted);
+  pointer-events: none;
+}
+.spend-cap span {
+  position: absolute;
+  right: 0;
+  bottom: 2px;
+  color: var(--muted);
+  background: var(--surface);
+  padding: 0 4px;
+}
+/* Inside the plot's top band, so it never covers the text above the chart. */
+.spend-tip {
+  position: absolute;
+  top: 0;
+  padding: 3px 8px;
+  white-space: nowrap;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  pointer-events: none;
+  z-index: 1;
+}
+.spend-x {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 2px;
+}
+.spend-table summary {
+  cursor: pointer;
+  color: var(--accent);
+  margin-top: 4px;
+}
+.spend-table table {
+  border-collapse: collapse;
+  margin-top: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.spend-table th,
+.spend-table td {
+  padding: 2px 12px 2px 0;
+  text-align: left;
 }
 .agent-nokey {
   padding: 12px;
@@ -2119,6 +2309,10 @@ select {
     display: none;
   }
 
+  /* The cost meter leaves room for the conversation. */
+  .agent-meter {
+    max-height: 32vh;
+  }
   /* Agent: shorter diffs, full-width approval buttons, a compact composer while typing. */
   .agent-diff-body {
     max-height: min(360px, 35vh);

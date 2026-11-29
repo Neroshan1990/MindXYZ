@@ -7,7 +7,6 @@ import type {
   AgentSessionInfo,
   AgentSessionState,
   AgentStatus,
-  AgentUsage,
 } from '@mindxyz/shared';
 import { api } from '../api/endpoints';
 import { errorMessage, notify } from '../store';
@@ -27,7 +26,8 @@ interface AgentView {
   /** Reply text and progress notes of the request being streamed now. */
   streamText: string;
   streamNotes: string;
-  usage: { run: AgentUsage; session: AgentUsage; todayUsd: number } | null;
+  /** The latest usage event of the open conversation (its run, its total, today, context). */
+  usage: UsageView | null;
   error: string;
   /**
    * A new session is being created. Until it is open, `currentId` still names the previous one,
@@ -35,6 +35,14 @@ interface AgentView {
    */
   switching: boolean;
 }
+
+export type UsageView = Omit<Extract<AgentEvent, { type: 'usage' }>, 'type'>;
+const usageView = (e: Extract<AgentEvent, { type: 'usage' }>): UsageView => ({
+  run: e.run,
+  session: e.session,
+  todayUsd: e.todayUsd,
+  ...(e.context === undefined ? {} : { context: e.context }),
+});
 
 export const useAgent = create<AgentView>()(() => ({
   status: null,
@@ -84,7 +92,7 @@ function apply(rec: { seq: number | null; event: AgentEvent }) {
       set((s) => ({ pending: s.pending.filter((id) => id !== e.id) }));
       break;
     case 'usage':
-      set({ usage: { run: e.run, session: e.session, todayUsd: e.todayUsd } });
+      set({ usage: usageView(e) });
       break;
     case 'run_end':
       set({ pending: [], streamText: '', streamNotes: '' });
@@ -166,10 +174,7 @@ export async function openSession(id: string) {
       events: d.events,
       pending: d.pending,
       state: d.session.state,
-      usage:
-        lastUsage?.type === 'usage'
-          ? { run: lastUsage.run, session: lastUsage.session, todayUsd: lastUsage.todayUsd }
-          : null,
+      usage: lastUsage?.type === 'usage' ? usageView(lastUsage) : null,
     });
     follow(id);
   } catch (err) {

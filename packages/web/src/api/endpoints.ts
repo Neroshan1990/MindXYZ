@@ -7,6 +7,7 @@ import type {
   AgentSessionInfo,
   AgentSessionsResponse,
   AgentSettings,
+  AgentSpendingResponse,
   AgentStatus,
   AuditResponse,
   CreateRequest,
@@ -99,6 +100,7 @@ export const api = {
     apiSend<{ ok: true }>('DELETE', `/api/tokens/${encodeURIComponent(id)}`),
 
   agentStatus: () => apiGet<AgentStatus>('/api/agent/status'),
+  agentSpending: () => apiGet<AgentSpendingResponse>('/api/agent/spending'),
   agentSettings: (settings: AgentSettings) =>
     apiSend<{ settings: AgentSettings }>('PUT', '/api/agent/settings', settings),
   agentSessions: () => apiGet<AgentSessionsResponse>('/api/agent/sessions'),

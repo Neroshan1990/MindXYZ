@@ -399,7 +399,15 @@ export class AgentService {
         model: result.model,
         at: at(),
       });
-      s.emit({ type: 'usage', run: usage, session: sessionUsage, todayUsd: this.ledger.today() });
+      const u = result.usage;
+      s.emit({
+        type: 'usage',
+        run: usage,
+        session: sessionUsage,
+        todayUsd: this.ledger.today(),
+        context:
+          u.input_tokens + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0),
+      });
 
       if (result.stopReason === 'refusal') {
         const why = result.refusal?.category ? ` (${result.refusal.category})` : '';

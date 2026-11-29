@@ -14,10 +14,12 @@ import {
   type AgentEventRecord,
   type AgentSessionDetail,
   type AgentSettings,
+  type AgentSpendingResponse,
   type AuditEntry,
 } from '@mindxyz/shared';
 import { FakeProvider, type FakeTurn } from '../src/agent/fake';
 import { SessionStore } from '../src/agent/sessions';
+import { SpendLedger } from '../src/agent/settings';
 import { startServer, tempDir, type TestServer } from './helpers';
 
 /** The fake model the server uses; each test sets its script. */
@@ -314,7 +316,18 @@ for (const split of [false, true]) {
       expect(await runToEnd(id, 'expensive')).toMatchObject({ reason: 'cap' });
       expect(fake.requests).toHaveLength(2);
       const usage = (await events(id)).filter((e) => e.type === 'usage').at(-1);
-      expect(usage).toMatchObject({ run: { requests: 2, usd: 8 } });
+      // The meter's context row: the latest request's prompt size.
+      expect(usage).toMatchObject({ run: { requests: 2, usd: 8 }, context: 1_000_000 });
+      const spending = await api<AgentSpendingResponse>('GET', '/api/agent/spending');
+      expect(spending.status).toBe(200);
+      expect(spending.body.days).toHaveLength(30);
+      // Today is last; earlier tests on this server spent a little too.
+      const today = spending.body.days.at(-1)!;
+      expect(today.day).toBe(SpendLedger.day());
+      expect(today.usd).toBeGreaterThanOrEqual(8);
+      expect(spending.body).toMatchObject({ todayUsd: today.usd, maxUsdPerDay: 1000 });
+      const anon = await s.app.inject({ method: 'GET', url: '/api/agent/spending' });
+      expect(anon.statusCode).toBe(401);
 
       await settings({ caps: { ...DEFAULT_AGENT_SETTINGS.caps, maxUsdPerDay: 1 } });
       const res = await api('POST', `/api/agent/sessions/${id}/messages`, { text: 'more' });
@@ -639,5 +652,30 @@ describe('agent sessions on disk', () => {
     });
     expect(again.get(old.id)!.info(defaults)).toMatchObject(defaults);
     expect(again.get(old.id)!.choice).toBeNull();
+  });
+});
+
+describe('spending history', () => {
+  it('lists the last days oldest first, with days without spending as 0', () => {
+    const dir = tempDir('mx-agent-ledger-');
+    const ledger = new SpendLedger(dir, () => {});
+    const now = Date.parse('2026-11-30T12:00:00Z');
+    const day = 86_400_000;
+    ledger.add(1.5, now);
+    ledger.add(0.25, now);
+    ledger.add(2, now - 2 * day);
+    ledger.add(9, now - 40 * day); // outside the window
+    const h = ledger.history(5, now);
+    expect(h).toEqual([
+      { day: '2026-11-26', usd: 0 },
+      { day: '2026-11-27', usd: 0 },
+      { day: '2026-11-28', usd: 2 },
+      { day: '2026-11-29', usd: 0 },
+      { day: '2026-11-30', usd: 1.75 },
+    ]);
+    // Kept on disk.
+    expect(new SpendLedger(dir, () => {}).history(1, now)).toEqual([
+      { day: '2026-11-30', usd: 1.75 },
+    ]);
   });
 });

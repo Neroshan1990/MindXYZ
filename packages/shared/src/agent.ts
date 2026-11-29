@@ -49,6 +49,12 @@ export const AGENT_MODEL_RATES: Record<AgentModel, AgentModelRates> = {
   'claude-sonnet-5-5': { input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.1 },
 };
 
+/** Context window in tokens: how large one request's prompt can be. */
+export const AGENT_MODEL_CONTEXT: Record<AgentModel, number> = {
+  'claude-opus-5-5': 1_000_000,
+  'claude-sonnet-5-5': 1_000_000,
+};
+
 export const AGENT_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 export const AgentEffort = z.enum(AGENT_EFFORTS);
 export type AgentEffort = z.infer<typeof AgentEffort>;
@@ -259,7 +265,14 @@ export type AgentEvent =
       snapshotId?: string;
     }
   | { type: 'restored'; snapshotId: string; conflicts: string[] }
-  | { type: 'usage'; run: AgentUsage; session: AgentUsage; todayUsd: number }
+  | {
+      type: 'usage';
+      run: AgentUsage;
+      session: AgentUsage;
+      todayUsd: number;
+      /** The latest request's prompt in tokens (input + cache reads + cache writes). */
+      context?: number;
+    }
   | { type: 'run_end'; reason: RunEndReason; message?: string; at: string }
   | { type: 'state'; state: AgentSessionState };
 
@@ -284,6 +297,13 @@ export interface AgentSnapshotInfo {
   paths: string[];
   createdAt: string;
   restoredAt: string | null;
+}
+
+/** Estimated agent spending per UTC day, oldest first. */
+export interface AgentSpendingResponse {
+  days: { day: string; usd: number }[];
+  todayUsd: number;
+  maxUsdPerDay: number;
 }
 
 export interface AgentRestoreResponse {

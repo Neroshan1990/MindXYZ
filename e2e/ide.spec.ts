@@ -412,6 +412,59 @@ test('the model picker sets the model and effort for the next message', async ({
   await expect(effort).toHaveValue('low');
 });
 
+test('the cost meter shows the run against its limits, and Settings shows spending by day', async ({
+  page,
+}) => {
+  await login(page);
+  await openAgent(page);
+  await ask(page, 'What is in agent.txt?');
+  await expect(transcript(page)).toContainText('agent.txt has two lines: one and two.');
+
+  // The fake model reports 1,000 input and 100 output tokens per request; two requests.
+  const button = page.getByRole('button', { name: /tok · today/ });
+  await expect(button).toHaveAttribute('aria-expanded', 'false');
+  await button.click();
+  const meter = page.getByRole('region', { name: 'Cost and limits' });
+  await expect(meter).toBeVisible();
+  await expect(meter).toContainText('Last run');
+  await expect(meter.getByRole('meter', { name: 'Requests' })).toHaveAttribute(
+    'aria-valuetext',
+    '2 of 40',
+  );
+  await expect(meter.getByRole('meter', { name: 'Tokens' })).toHaveAttribute(
+    'aria-valuetext',
+    '2k of 4M',
+  );
+  // Context: the latest request's prompt, against the model's 1M window.
+  await expect(meter.getByRole('meter', { name: 'Context' })).toHaveAttribute(
+    'aria-valuetext',
+    '1k of 1M',
+  );
+  await expect(meter.getByRole('meter', { name: 'Today' })).toHaveAttribute(
+    'aria-valuetext',
+    /of \$10$/,
+  );
+  await expect(meter.locator('.meter-row[data-level="ok"]')).toHaveCount(5);
+  await expect(meter.locator('.meter-split')).toContainText('Output');
+  await button.click();
+  await expect(meter).toBeHidden();
+
+  // Settings → Agent: 30 days, today last, with a table view.
+  await page.getByRole('button', { name: 'Settings' }).click();
+  const chart = page.locator('.spend');
+  await expect(chart.locator('.spend-col')).toHaveCount(30);
+  await expect(chart.locator('.spend-col').last()).toHaveAttribute(
+    'aria-label',
+    /: (<)?\$0\.\d\d$/,
+  );
+  await chart.locator('.spend-col').last().hover();
+  await expect(chart.locator('.spend-tip')).toBeVisible();
+  await chart.getByText('Show as table').click();
+  await expect(chart.locator('tbody tr')).toHaveCount(30);
+  const today = new Date().toISOString().slice(0, 10);
+  await expect(chart.locator('tbody tr').first().locator('td').first()).toHaveText(today);
+});
+
 test('while a new conversation opens, the mode picker and Send wait for it', async ({ page }) => {
   await login(page);
   await openAgent(page);

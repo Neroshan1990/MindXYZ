@@ -20,6 +20,7 @@ import {
   type AgentMode,
   type AgentModel,
   type AgentToolSummary,
+  type AgentUsage,
 } from '@mindxyz/shared';
 import { api } from '../api/endpoints';
 import { openFile } from '../editor/session';
@@ -27,11 +28,13 @@ import { openSettings } from '../settings/SettingsDialog';
 import { errorMessage, notify } from '../store';
 import { openMenu } from '../ui/ContextMenu';
 import { confirmDialog, promptDialog } from '../ui/dialogs';
+import { CostPanel, tokens, totalTokens, usd } from './CostMeter';
 import { CopyButton, Markdown } from './Markdown';
 import {
   decide,
   deleteSession,
   initAgent,
+  loadStatus,
   newSession,
   openSession,
   renameSession,
@@ -59,13 +62,14 @@ const TOOL_LABELS: Record<string, string> = {
   open_in_editor: 'Show',
 };
 
-const usd = (n: number) => (n < 0.01 && n > 0 ? '<$0.01' : `$${n.toFixed(2)}`);
-const tokens = (n: number) =>
-  n >= 1_000_000
-    ? `${(n / 1_000_000).toFixed(1)}M`
-    : n >= 1000
-      ? `${Math.round(n / 1000)}k`
-      : String(n);
+const EMPTY_USAGE: AgentUsage = {
+  inputTokens: 0,
+  outputTokens: 0,
+  cacheReadTokens: 0,
+  cacheWriteTokens: 0,
+  usd: 0,
+  requests: 0,
+};
 
 /** What the user typed, as typed: line breaks kept, no Markdown. */
 function UserText({ text }: { text: string }) {
@@ -534,6 +538,7 @@ function ModelPicker({ locked }: { locked: boolean }) {
 
 function Composer() {
   const [text, setText] = useState('');
+  const [meterOpen, setMeterOpen] = useState(false);
   const state = useAgent((s) => s.state);
   const status = useAgent((s) => s.status);
   const current = useCurrentSession();
@@ -568,6 +573,21 @@ function Composer() {
           }
         }}
       />
+      {meterOpen && status && (
+        <div id="agent-meter">
+          <CostPanel
+            data={{
+              run: usage?.run ?? EMPTY_USAGE,
+              session: usage?.session ?? current?.usage ?? EMPTY_USAGE,
+              todayUsd: usage?.todayUsd ?? status.todayUsd,
+              context: usage?.context ?? 0,
+            }}
+            caps={status.settings.caps}
+            model={current?.model ?? status.settings.model}
+            running={running}
+          />
+        </div>
+      )}
       {/* One grid, so labels and controls line up at any width (see .agent-controls). */}
       <div className="agent-controls">
         <ModelPicker locked={running || switching} />
@@ -586,16 +606,21 @@ function Composer() {
             ))}
           </select>
         </label>
-        <span
-          className="agent-usage small muted-text"
-          title="Estimated cost: this run · this session · today"
+        <button
+          className="link agent-usage small"
+          aria-expanded={meterOpen}
+          aria-controls="agent-meter"
+          title="Cost, limits and context"
+          onClick={() => {
+            // The limits may have changed in Settings, on this device or another.
+            if (!meterOpen) void loadStatus();
+            setMeterOpen((v) => !v);
+          }}
         >
           {usage
-            ? `${usd(usage.run.usd)} · ${tokens(usage.run.inputTokens + usage.run.cacheReadTokens + usage.run.cacheWriteTokens + usage.run.outputTokens)} tok · today ${usd(usage.todayUsd)}`
-            : status
-              ? `today ${usd(status.todayUsd)}`
-              : ''}
-        </span>
+            ? `${usd(usage.run.usd)} · ${tokens(totalTokens(usage.run))} tok · today ${usd(usage.todayUsd)}`
+            : `today ${usd(status?.todayUsd ?? 0)}`}
+        </button>
         {running ? (
           <button className="btn danger agent-send" onClick={() => void stopAgent()}>
             Stop

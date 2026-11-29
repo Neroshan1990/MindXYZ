@@ -13,6 +13,7 @@ import {
   type AgentEventRecord,
   type AgentSessionDetail,
   type AgentSessionsResponse,
+  type AgentSpendingResponse,
   type AgentStatus,
 } from '@mindxyz/shared';
 import { noteAuditDetail } from '../audit';
@@ -26,6 +27,9 @@ const ApprovalParams = SessionParams.extend({
 const SnapshotParams = z.object({ id: z.string().regex(/^snap_[0-9a-f]{16}$/) });
 const EventsQuery = z.object({ after: z.coerce.number().int().min(0).optional() });
 const SnapshotsQuery = z.object({ session: z.string().optional() });
+
+/** Days of spending shown in Settings → Agent. */
+const SPENDING_DAYS = 30;
 
 /** SSE comments every so often, so proxies keep the connection open. */
 const KEEPALIVE_MS = 15_000;
@@ -56,6 +60,12 @@ export function registerAgentRoutes(
     settings: agent.settings.get(),
     todayUsd: agent.ledger.today(),
     persistent: agent.sessions.persistent,
+  }));
+
+  app.get('/api/agent/spending', async (): Promise<AgentSpendingResponse> => ({
+    days: agent.ledger.history(SPENDING_DAYS),
+    todayUsd: agent.ledger.today(),
+    maxUsdPerDay: agent.settings.get().caps.maxUsdPerDay,
   }));
 
   app.put('/api/agent/settings', async (req) => {
