@@ -18,7 +18,7 @@ import { registerFsRoutes } from './fs/routes';
 import { registerTransferRoutes } from './fs/transfer';
 import { gitDiff, gitFile, gitStatus } from './git/status';
 import { HttpError, parseInput } from './http';
-import { registerCodeRoutes } from './code/routes';
+import { codeStoreFile, registerCodeRoutes } from './code/routes';
 import { createFileLister } from './search/fileList';
 import { registerSearchRoutes } from './search/routes';
 import { detectTasks } from './tasks/detect';
@@ -60,7 +60,10 @@ export async function registerWorkspace(
   });
   const files = createFileLister(config.rgPath, guard.root);
   await registerSearchRoutes(app, guard, { rgPath: config.rgPath, files });
-  registerCodeRoutes(app, guard, files);
+  registerCodeRoutes(app, guard, files, {
+    storeFile: codeStoreFile(config.codeIndexDir, guard.root),
+    warn: (msg) => app.log.warn(msg),
+  });
   app.get('/api/tasks', async (): Promise<TasksResponse> => ({
     tasks: await detectTasks(guard.root),
   }));

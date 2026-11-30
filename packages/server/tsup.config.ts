@@ -21,6 +21,8 @@ export default defineConfig([
     sourcemap: true,
     // Shared exports raw TypeScript, so it must be bundled rather than left as an import.
     noExternal: ['@mindxyz/shared'],
+    // Keep "node:" on built-in imports: node:sqlite (the code index) has no bare name.
+    removeNodeProtocol: false,
   },
   {
     // The MCP stdio bridge runs on the user's own computer: one self-contained file that needs

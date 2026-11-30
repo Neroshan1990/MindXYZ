@@ -18,6 +18,8 @@ const WorkspaceEnv = {
   MAX_TERMINALS: z.coerce.number().int().min(1).max(200).default(20),
   MAX_UPLOAD_MB: z.coerce.number().positive().default(100),
   RG_PATH: z.string().default('rg'),
+  /** Where the code index keeps its SQLite file (default: ~/.local/state/mindxyz). */
+  CODE_INDEX_DIR: z.string().optional(),
   /** Set by pnpm to the directory the command was run from. */
   INIT_CWD: z.string().optional(),
 };
@@ -64,6 +66,11 @@ export interface WorkspaceConfig {
   maxUploadMb: number;
   /** ripgrep binary used for search. */
   rgPath: string;
+  /**
+   * Folder for the code index's SQLite file, owned by the user the workspace runs as (never the
+   * workspace itself). null: in memory (tests).
+   */
+  codeIndexDir: string | null;
   logLevel: string;
 }
 
@@ -143,6 +150,9 @@ function workspaceConfig(
     maxTerminals: e.MAX_TERMINALS,
     maxUploadMb: e.MAX_UPLOAD_MB,
     rgPath: e.RG_PATH,
+    codeIndexDir: e.CODE_INDEX_DIR
+      ? path.resolve(e.CODE_INDEX_DIR)
+      : defaultDataDir(process.env, e.NODE_ENV),
     shell: e.SHELL ?? '/bin/bash',
     logLevel: e.LOG_LEVEL ?? (e.NODE_ENV === 'test' ? 'silent' : 'info'),
   };

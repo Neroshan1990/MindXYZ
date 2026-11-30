@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { ToolRegistry } from '../tools';
-import { SYSTEM_PROMPT, SYSTEM_PROMPT_V2 } from './prompt';
+import { SYSTEM_PROMPT, SYSTEM_PROMPT_V2, SYSTEM_PROMPT_V3 } from './prompt';
 import type { ProviderTool } from './provider';
 
 /**
@@ -33,23 +33,25 @@ const V1_TOOLS = [
   'open_in_editor',
 ] as const;
 
+const CODE_TOOLS = ['outline', 'find_symbol', 'repo_map', 'read_symbol'] as const;
+const GRAPH_TOOLS = ['find_references', 'call_hierarchy', 'impact'] as const;
+
 export const TOOLSETS: Record<number, Toolset> = {
   1: { system: SYSTEM_PROMPT, tools: V1_TOOLS },
+  // 2026-12-01: the code index (test/fixtures/agent-toolset-v2.json).
   2: {
     system: SYSTEM_PROMPT_V2,
-    tools: [
-      ...V1_TOOLS.slice(0, 11),
-      'outline',
-      'find_symbol',
-      'repo_map',
-      'read_symbol',
-      ...V1_TOOLS.slice(11),
-    ],
+    tools: [...V1_TOOLS.slice(0, 11), ...CODE_TOOLS, ...V1_TOOLS.slice(11)],
+  },
+  // 2026-12-01: the code graph (imports and calls).
+  3: {
+    system: SYSTEM_PROMPT_V3,
+    tools: [...V1_TOOLS.slice(0, 11), ...CODE_TOOLS, ...GRAPH_TOOLS, ...V1_TOOLS.slice(11)],
   },
 };
 
 /** The version new conversations get. */
-export const CURRENT_TOOLSET = 2;
+export const CURRENT_TOOLSET = 3;
 
 export interface ResolvedToolset {
   system: string;

@@ -1,8 +1,11 @@
 import { z } from 'zod';
 import {
   SYMBOL_KINDS,
+  type CodeCallsResponse,
+  type CodeImpactResponse,
   type CodeMapResponse,
   type CodeOutlineResponse,
+  type CodeReferencesResponse,
   type CodeSymbol,
   type CodeSymbolsResponse,
   type FileContent,
@@ -257,4 +260,155 @@ export const readSymbol = defineTool({
   },
 });
 
-export const codeTools = [outlineTool, findSymbol, repoMap, readSymbol];
+const SYNTACTIC =
+  'Matched by name from the syntax, not by type: a call to save() on any object counts, so check the code before relying on it.';
+
+export const findReferences = defineTool({
+  name: 'find_references',
+  title: 'Find references',
+  description:
+    'Where a function, method or class is called or imported, across the workspace: path:line, ' +
+    'the line, and the definition each call is in. Matched by name (obj.save() counts for every ' +
+    'save), so it can include unrelated uses of the same name; search_text finds other mentions.',
+  tag: 'read',
+  input: z.object({
+    name: z
+      .string()
+      .min(1)
+      .max(256)
+      .describe('The name, or Container.name (only the name is matched)'),
+    path: relPath.default('').describe('Only references under this folder'),
+    limit: z.number().int().min(1).max(500).optional().describe('How many (default 100)'),
+  }),
+  annotations: { readOnlyHint: true },
+  audit: ({ name, path }) => ({ name, ...(path ? { path } : {}) }),
+  run: async (ctx, { name, path, limit = 100 }) => {
+    const res = await workspaceCall<CodeReferencesResponse>(
+      ctx,
+      'GET',
+      `/api/code/references?${query({ q: name, path, limit })}`,
+      undefined,
+      { 404: `${path} does not exist.` },
+    );
+    const lines = res.results.map((r) =>
+      r.kind === 'import'
+        ? `${r.path}:${r.line}  import  ${r.text}`
+        : `${r.path}:${r.line}  in ${r.caller ?? '(top level)'}  ${r.text}`,
+    );
+    const more = res.total > res.results.length ? `, ${res.total - res.results.length} more` : '';
+    return {
+      text: lines.length
+        ? `${lines.join('\n')}\n\n(${res.results.length} shown${more}. ${SYNTACTIC})${incomplete(res.complete)}`
+        : `No calls or imports of "${name}" found. search_text finds other mentions.${incomplete(res.complete)}`,
+      structured: { results: res.results, total: res.total, complete: res.complete },
+    };
+  },
+});
+
+export const callHierarchy = defineTool({
+  name: 'call_hierarchy',
+  title: 'Call hierarchy',
+  description:
+    'Who calls a definition (callers), or what it calls (callees), up to 3 levels, as an indented ' +
+    'tree with path:line. Callees are matched to definitions by name; several matches are all ' +
+    'listed and marked. Calls into libraries show as "not in the workspace".',
+  tag: 'read',
+  input: z.object({
+    path: relPath.min(1).describe('The file the definition is in'),
+    name: z.string().min(1).max(256).describe('Its name, or Class.method'),
+    direction: z.enum(['callers', 'callees']).default('callers'),
+    depth: z.number().int().min(1).max(3).default(1).describe('Levels (default 1)'),
+  }),
+  annotations: { readOnlyHint: true },
+  audit: ({ path, name, direction }) => ({ path, name, direction }),
+  run: async (ctx, { path, name, direction, depth }) => {
+    const res = await workspaceCall<CodeCallsResponse>(
+      ctx,
+      'GET',
+      `/api/code/calls?${query({ path, name, direction, depth })}`,
+      undefined,
+      { 404: `${path} does not exist.` },
+    );
+    if (!res.target)
+      throw new ToolError(`No definition named "${name}" in ${path}; outline lists them.`, 404);
+    const head = `${direction === 'callers' ? 'Callers of' : 'Calls made by'} ${res.target.symbol} (${res.target.path}:${res.target.line})`;
+    const lines = res.nodes.map((n) => {
+      const pad = '  '.repeat(n.depth);
+      if (!n.path) return `${pad}${n.symbol}  (not in the workspace)`;
+      const where = `${n.path}:${n.line}`;
+      if (direction === 'callers') return `${pad}${n.symbol ?? '(top level)'}  ${where}  ${n.text}`;
+      return `${pad}${n.symbol}  ${where}${n.ambiguous ? '  (one of several with this name)' : ''}`;
+    });
+    return {
+      text: `${head}\n${lines.length ? lines.join('\n') : '  (none found)'}${
+        res.truncated ? '\n(cut at 150 entries; use depth 1)' : ''
+      }\n\n(${SYNTACTIC})${incomplete(res.complete)}`,
+      structured: { target: res.target, nodes: res.nodes, truncated: res.truncated },
+    };
+  },
+});
+
+export const impactTool = defineTool({
+  name: 'impact',
+  title: 'What a change affects',
+  description:
+    'Before changing a file or a definition in it: the files that import it (3 levels), the ' +
+    'definitions that call it (with name; 3 levels), and the test files among them, to know what ' +
+    'to check and which tests to run.',
+  tag: 'read',
+  input: z.object({
+    path: relPath.min(1).describe('The file to change'),
+    name: z.string().min(1).max(256).optional().describe('A definition in it, for its callers'),
+  }),
+  annotations: { readOnlyHint: true },
+  audit: ({ path, name }) => ({ path, ...(name ? { name } : {}) }),
+  run: async (ctx, { path, name }) => {
+    const res = await workspaceCall<CodeImpactResponse>(
+      ctx,
+      'GET',
+      `/api/code/impact?${query({ path, name })}`,
+      undefined,
+      { 404: `${path} does not exist.` },
+    );
+    const parts: string[] = [];
+    parts.push(
+      res.importers.length
+        ? `Imported by:\n${res.importers.map((i) => `${'  '.repeat(i.depth)}${i.path}:${i.line}`).join('\n')}`
+        : 'Imported by: nothing in the workspace.',
+    );
+    if (name) {
+      parts.push(
+        res.callers.length
+          ? `Called by:\n${res.callers
+              .map(
+                (c) => `${'  '.repeat(c.depth)}${c.symbol ?? '(top level)'}  ${c.path}:${c.line}`,
+              )
+              .join('\n')}`
+          : `Called by: no calls of ${name} found.`,
+      );
+    }
+    parts.push(
+      res.tests.length
+        ? `Tests to run:\n${res.tests.map((t) => `  ${t}`).join('\n')}`
+        : 'Tests: none found through imports or calls.',
+    );
+    return {
+      text: `${parts.join('\n\n')}${res.truncated ? '\n(cut at 150 entries)' : ''}\n\n(${SYNTACTIC})${incomplete(res.complete)}`,
+      structured: {
+        importers: res.importers.length,
+        callers: res.callers.length,
+        tests: res.tests,
+      },
+    };
+  },
+});
+
+export const codeTools = [
+  outlineTool,
+  findSymbol,
+  repoMap,
+  readSymbol,
+  findReferences,
+  callHierarchy,
+  impactTool,
+];

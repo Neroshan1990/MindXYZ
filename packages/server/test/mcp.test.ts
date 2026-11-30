@@ -22,6 +22,9 @@ const READ_TOOLS = [
   'find_symbol',
   'repo_map',
   'read_symbol',
+  'find_references',
+  'call_hierarchy',
+  'impact',
 ];
 
 type CallResult = { content: { type: string; text?: string }[]; isError?: boolean };

@@ -7,6 +7,7 @@ import { parser as mdParser } from '@lezer/markdown';
 import { parser as pyParser } from '@lezer/python';
 import { parser as rustParser } from '@lezer/rust';
 import type { CodeLanguage, CodeSymbol, SymbolKind } from '@mindxyz/shared';
+import { edgesOf, type FileEdges } from './edges';
 
 /**
  * Outlines of source files: the definitions a reader scans for (classes, functions, methods,
@@ -415,11 +416,20 @@ const MAX_DETAIL = 160;
 /** Symbols kept per file, so one generated file cannot fill the index. */
 export const MAX_SYMBOLS_PER_FILE = 2000;
 
-class Lines {
+export class Lines {
   private readonly starts: number[] = [0];
-  constructor(text: string) {
-    for (let i = text.indexOf('\n'); i !== -1; i = text.indexOf('\n', i + 1))
+  constructor(readonly source: string) {
+    for (let i = source.indexOf('\n'); i !== -1; i = source.indexOf('\n', i + 1))
       this.starts.push(i + 1);
+  }
+  /** One line's text (from 1), trimmed and cut at 200 characters. */
+  lineText(line: number): string {
+    const start = this.starts[line - 1] ?? this.source.length;
+    const next = this.starts[line];
+    return this.source
+      .slice(start, next === undefined ? undefined : next - 1)
+      .trim()
+      .slice(0, 200);
   }
   get count() {
     return this.starts.length;
@@ -481,6 +491,15 @@ export interface Outline {
 
 /** The outline of a file; null when its language has none. */
 export function outlineOf(path: string, source: string): Outline | null {
+  return analyzeFile(path, source, false)?.outline ?? null;
+}
+
+/** The outline and, unless `withEdges` is false, the imports and calls, from one parse. */
+export function analyzeFile(
+  path: string,
+  source: string,
+  withEdges = true,
+): { outline: Outline; edges: FileEdges } | null {
   const language = codeLanguageOf(path);
   const parser = parserFor(path);
   if (!language || !parser) return null;
@@ -490,7 +509,13 @@ export function outlineOf(path: string, source: string): Outline | null {
     language === 'markdown'
       ? markdownOutline(tree.topNode, source, lines)
       : codeOutline(SPECS[language], tree.topNode, source, lines);
-  return { language, symbols, lines: source.endsWith('\n') ? lines.count - 1 : lines.count };
+  const outline = {
+    language,
+    symbols,
+    lines: source.endsWith('\n') ? lines.count - 1 : lines.count,
+  };
+  const edges = withEdges ? edgesOf(tree, language, symbols, lines) : { imports: [], calls: [] };
+  return { outline, edges };
 }
 
 function codeOutline(spec: Spec, root: SyntaxNode, source: string, lines: Lines): CodeSymbol[] {

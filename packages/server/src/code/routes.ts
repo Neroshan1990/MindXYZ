@@ -1,11 +1,19 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
+import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import {
+  CodeCallsQuery,
+  CodeImpactQuery,
   CodeMapQuery,
   CodeOutlineQuery,
+  CodeReferencesQuery,
   CodeSymbolsQuery,
+  type CodeCallsResponse,
+  type CodeImpactResponse,
   type CodeMapResponse,
   type CodeOutlineResponse,
+  type CodeReferencesResponse,
   type CodeSymbolsResponse,
 } from '@mindxyz/shared';
 import type { PathGuard } from '../fs/pathGuard';
@@ -25,7 +33,7 @@ const cleanPrefix = (p: string) =>
     .replace(/\/+$/, '')
     .replace(/^\.$/, '');
 
-/** GET /api/code/outline, /api/code/symbols and /api/code/map, on the workspace host. */
+/** The code index and graph routes (/api/code/*), on the workspace host. */
 export function registerCodeRoutes(
   app: FastifyInstance,
   guard: PathGuard,
@@ -78,5 +86,37 @@ export function registerCodeRoutes(
     };
   });
 
+  /** A code file in the workspace, as the graph knows it (404, 400, 415 like the outline). */
+  const codeFile = async (raw: string) => {
+    const rel = await scope(raw);
+    if (!rel) throw new HttpError(400, 'Name a file');
+    const st = await fs.stat(await guard.resolve(rel));
+    if (!st.isFile()) throw new HttpError(400, 'Not a file');
+    if (!codeLanguageOf(rel)) throw new HttpError(415, `Not a source file. Covered: ${SUPPORTED}.`);
+    return rel;
+  };
+
+  app.get('/api/code/references', async (req): Promise<CodeReferencesResponse> => {
+    const q = parseInput(CodeReferencesQuery, req.query);
+    return index.references(q.q, await scope(q.path), q.limit);
+  });
+
+  app.get('/api/code/calls', async (req): Promise<CodeCallsResponse> => {
+    const q = parseInput(CodeCallsQuery, req.query);
+    return index.calls(await codeFile(q.path), q.name, q.direction, q.depth);
+  });
+
+  app.get('/api/code/impact', async (req): Promise<CodeImpactResponse> => {
+    const q = parseInput(CodeImpactQuery, req.query);
+    return index.impact(await codeFile(q.path), q.name);
+  });
+
+  app.addHook('onClose', async () => index.store.close());
   return index;
 }
+
+/** The index's SQLite file for a workspace: one per workspace root, in `dir`. */
+export const codeStoreFile = (dir: string | null, root: string) =>
+  dir
+    ? path.join(dir, `code-${createHash('sha256').update(root).digest('hex').slice(0, 16)}.sqlite`)
+    : null;

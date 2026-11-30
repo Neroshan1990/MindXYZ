@@ -54,12 +54,13 @@ The service worker is only built into production builds (`pnpm build`); `pnpm de
 | `MAX_TERMINALS`       | `20`                          | Limit on terminals running at once.                                                     |
 | `MAX_UPLOAD_MB`       | `100`                         | Largest file accepted by upload.                                                        |
 | `RG_PATH`             | `rg`                          | ripgrep binary used for search and quick open.                                          |
+| `CODE_INDEX_DIR`      | `~/.local/state/mindxyz`      | Where the workspace host keeps the code index (SQLite, one file per workspace).         |
 | `TRUST_PROXY`         | `loopback,uniquelocal` (prod) | Proxies allowed to set `X-Forwarded-For` for the login rate limit. `false` trusts none. |
 | `HOST_SOCKET`         | unset                         | Unix socket of a separate workspace host (`dist/host.js`). Unset: one process.          |
 | `DATA_DIR`            | `~/.local/state/mindxyz`      | Server state (mode 700): session generation, stored API keys, audit log.                |
 | `LOGIN_RATE_LIMIT`    | `5`                           | Login attempts allowed per IP per minute.                                               |
 
-The workspace host (`node dist/host.js`) reads `WORKSPACE_ROOT`, `HOST_SOCKET`, `SHELL`, `TERMINAL_IDLE_HOURS`, `MAX_TERMINALS`, `MAX_UPLOAD_MB` and `RG_PATH`, and refuses to start if `SESSION_SECRET` or `AUTH_PASSWORD_HASH` is set: its terminals could read them.
+The workspace host (`node dist/host.js`) reads `WORKSPACE_ROOT`, `HOST_SOCKET`, `SHELL`, `TERMINAL_IDLE_HOURS`, `MAX_TERMINALS`, `MAX_UPLOAD_MB`, `RG_PATH` and `CODE_INDEX_DIR`, and refuses to start if `SESSION_SECRET` or `AUTH_PASSWORD_HASH` is set: its terminals could read them.
 
 ## Deploy
 
@@ -193,7 +194,7 @@ Claude Desktop and other clients that only start local programs use the bridge, 
 | Scope        | Tools                                                                                                                          |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------ |
 | Read         | `list_files`, `read_file` (numbered lines, pages, etag), `find_files`, `search_text`, `git_status`, `git_diff`                 |
-| Read (code)  | `repo_map`, `outline`, `find_symbol`, `read_symbol`: see _Code index_ below                                                    |
+| Read (code)  | `repo_map`, `outline`, `find_symbol`, `read_symbol`, `find_references`, `call_hierarchy`, `impact`: see _Code index_ below     |
 | Edit         | `write_file` (replacing needs the etag from `read_file`), `edit_file` (exact, unique match), `create_folder`, `move`, `delete` |
 | Run commands | `run_command`: a shell command in a visible, stoppable terminal; returns exit code and output                                  |
 | Show in IDE  | `open_in_editor`: opens a file at a line in your MindXYZ tabs                                                                  |
@@ -204,16 +205,21 @@ Claude Desktop and other clients that only start local programs use the bridge, 
 - **"Run commands" equals shell access** as the terminal user. Give it only to clients you would give a terminal.
 - **Not yet supported:** OAuth, which claude.ai custom connectors need, is a later phase.
 
-### Code index
+### Code index and graph
 
-The code tools let a client find its way around code without reading whole files. The workspace host parses source files with the same parsers as the editor (TypeScript, JavaScript, Python, Go, Rust, Java, C/C++, and Markdown headings) and keeps each file's outline in memory. Files are only parsed, never run, so these are read tools, safe in Plan mode and for read-only tokens.
+The code tools let a client find its way around code without reading whole files. The workspace host parses source files with the same parsers as the editor (TypeScript, JavaScript, Python, Go, Rust, Java, C/C++, and Markdown headings) into outlines, plus what each file imports and what each function calls. Files are only parsed, never run, so these are read tools, safe in Plan mode and for read-only tokens.
 
 - `repo_map(path?)`: each source file under a folder with its top-level definitions and their members. A start in an unfamiliar folder; it stops at about 12,000 characters (`maxChars`), so ask for a subfolder to see more.
 - `outline(path)`: one file's classes, functions, methods, types and fields with their line ranges.
-- `find_symbol(name)`: where a name is defined, exact names first; `Class.method` looks inside one class. Definitions only; `search_text` finds other uses.
+- `find_symbol(name)`: where a name is defined, exact names first; `Class.method` looks inside one class.
 - `read_symbol(path, name)`: one definition's source with line numbers and the file's etag, instead of the whole file.
+- `find_references(name)`: where a name is called or imported, with the definition each call is in.
+- `call_hierarchy(path, name, direction, depth)`: who calls a definition, or what it calls, up to 3 levels.
+- `impact(path, name?)`: before a change, the files that import the file, the callers of the definition, and the test files among them.
 
-The index follows `.gitignore` (inside git repositories), leaves out files over 1 MB and minified files, and re-parses a file only when its size or time changes; a new file shows up within about 10 seconds. A query on a very large workspace stops after 20 seconds and says so; the next one carries on from where it got to. A rule written for `read_file`, such as `deny read_file(secrets/**)`, also covers `outline` and `read_symbol`.
+**Calls are matched by name, not by type.** `obj.save()` counts as a call of every `save`, so the graph can list unrelated uses of a common name; the tools say so in their answers. Exact references, types and errors need language servers, which come later. Imports are resolved to workspace files: relative paths, workspace packages by their `package.json` name, Python modules, Go packages under a `go.mod`, Rust `crate::`/`super::`/`mod`, Java packages and C/C++ includes; libraries outside the workspace are left unresolved.
+
+The index follows `.gitignore` (inside git repositories) and leaves out files over 1 MB and minified files. It is kept in a SQLite file per workspace in the terminal user's state folder (`~/.local/state/mindxyz/code-*.sqlite`, mode 600; `CODE_INDEX_DIR` to move it), never in the workspace, so after a restart it re-reads only files whose size or time changed, and re-parses those whose content hash changed. A new file shows up within about 10 seconds. A query on a very large workspace stops after 20 seconds and says so; the next one carries on from where it got to. A rule written for `read_file`, such as `deny read_file(secrets/**)`, also covers `outline` and `read_symbol`.
 
 ## The agent
 
@@ -223,7 +229,7 @@ The **Agent** panel (✦ in the activity bar, or _Agent_ in the phone's bottom b
 2. **Use:** write a message and send it (Ctrl+Enter). You see its progress notes, each tool call and the reply as they arrive. **Stop** ends the run at any point, a command it started included.
    - **Model and effort** are chosen per conversation, above the message box: Opus 5.5 ($4 / $20 per million input / output tokens) or Sonnet 5.5 ($2 / $10), and effort from Low to Max. A new conversation starts with the Settings default. A change applies from the next message and is locked while the agent works. Switching in the middle of a conversation is allowed, but the prompt cache starts over, so that message costs more. Going from Opus to Sonnet also leaves Opus's earlier reasoning out of Sonnet's replies; the conversation itself is kept.
    - **Other providers:** Settings → Agent → _Other providers_ adds models from **Google Gemini** (key `GEMINI_API_KEY`; Gemini 4 Hydrogen and Gemini 3.8 Flash are listed, with list prices as of 2026-11-30) and from any server that speaks OpenAI's Chat Completions: **OpenAI** (`OPENAI_API_KEY`), or **Ollama** and **LM Studio** on your own machine (no key; presets for their addresses; _Load models_ fills in what the server has). Each model has its prices per million tokens, for the estimates and limits, and its context window. They appear in the model picker grouped by provider; one without its key is marked _needs key_. What you share with the agent (files it reads, command output) goes to the provider you pick. Differences from Claude: no summarizing of long conversations (the whole conversation is sent each time), and effort maps to Gemini's thinking level or, if you tick _Send effort_, OpenAI's `reasoning_effort`. Switching provider mid-conversation is allowed: the new model gets the messages and tool results, not the earlier model's reasoning. With Docker, a model server on the same computer is at `http://host.docker.internal:11434/v1` (Ollama) or `:1234/v1` (LM Studio).
-   - **Conversations:** pick one next to the panel's title, start one with **New**, and rename or delete it from **⋯**. A conversation keeps the tools and instructions it started with, because changing them part-way would void the prompt cache and the model's earlier reasoning; one started before the code index came keeps the original 13 tools, so start a new one to use it.
+   - **Conversations:** pick one next to the panel's title, start one with **New**, and rename or delete it from **⋯**. A conversation keeps the tools and instructions it started with, because changing them part-way would void the prompt cache and the model's earlier reasoning; one started before the code tools came keeps the tools it had, so start a new one to use them.
    - **On a phone** the buttons are finger-sized, and while the keyboard is open the model, effort and mode pickers step aside so the message box and Send keep their room.
 3. **Replies** are formatted: headings, lists, tables, and code blocks in the editor's colors with a **Copy** button (**Copy reply** copies the whole reply as Markdown). A file path in a reply, like `src/app.ts:42`, opens that file at that line. Web links open in a new tab; other kinds of links are shown as text, and images in replies are never loaded, so text the agent read can't make your browser contact another site on its own.
 

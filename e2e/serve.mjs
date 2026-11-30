@@ -225,7 +225,13 @@ function stop(code = 0) {
 process.on('SIGTERM', () => stop());
 process.on('SIGINT', () => stop());
 
-start('host.js', { HOST_SOCKET: socket, WORKSPACE_ROOT: WORKSPACE, SHELL: '/bin/bash' });
+start('host.js', {
+  HOST_SOCKET: socket,
+  WORKSPACE_ROOT: WORKSPACE,
+  SHELL: '/bin/bash',
+  // The code index's SQLite file goes with the rest of this run, not in ~/.local/state.
+  CODE_INDEX_DIR: path.join(E2E_DIR, 'code-index'),
+});
 
 // Start the server once the host listens.
 const deadline = Date.now() + 15_000;

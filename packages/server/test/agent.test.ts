@@ -132,10 +132,10 @@ for (const split of [false, true]) {
       });
       expect((await detail(id)).session.title).toBe('What does a.txt say?');
 
-      // What the model was sent: all 17 tools, a constant system prompt, the mode as a system
+      // What the model was sent: all 20 tools, a constant system prompt, the mode as a system
       // message after the user's, and the second request extends the first.
       const [r1, r2] = fake.requests;
-      expect(r1!.tools).toHaveLength(17);
+      expect(r1!.tools).toHaveLength(20);
       expect(r1!.messages.map((m) => m.role)).toEqual(['user', 'system']);
       expect(String(r1!.messages[1]!.content)).toMatch(/Manual mode/);
       expect(r2!.system).toBe(r1!.system);
@@ -177,51 +177,63 @@ for (const split of [false, true]) {
     });
 
     it('a conversation keeps the tools and prompt it started with', async () => {
-      const v1 = JSON.parse(
-        readFileSync(path.join(import.meta.dirname, 'fixtures/agent-toolset-v1.json'), 'utf8'),
-      ) as { system: string; tools: unknown[] };
-      // A conversation saved before tool sets existed (no toolset in its first line).
-      const old = `as_${'0123456789abcdef'.slice(0, 15)}${split ? '1' : '0'}`;
+      const fixture = (v: number) =>
+        JSON.parse(
+          readFileSync(path.join(import.meta.dirname, `fixtures/agent-toolset-v${v}.json`), 'utf8'),
+        ) as { system: string; tools: { name: string }[] };
+      const v1 = fixture(1);
+      const v2 = fixture(2);
+      // Conversations saved earlier: before tool sets (no toolset in the first line), and with v2.
       const at = new Date().toISOString();
-      mkdirSync(path.join(dataDir, 'agent', 'sessions'), { recursive: true });
-      writeFileSync(
-        path.join(dataDir, 'agent', 'sessions', `${old}.jsonl`),
-        [
-          { k: 'meta', id: old, createdAt: at, mode: 'manual' },
-          { k: 'msg', msg: { role: 'user', content: [{ type: 'text', text: 'earlier' }] } },
-          { k: 'msg', msg: { role: 'assistant', content: [{ type: 'text', text: 'ok' }] } },
-        ]
-          .map((l) => JSON.stringify(l))
-          .join('\n') + '\n',
-        { mode: 0o600 },
-      );
+      const saved = (n: string, toolset?: number) => {
+        const id = `as_${'0123456789abcd'}${n}${split ? '1' : '0'}`;
+        mkdirSync(path.join(dataDir, 'agent', 'sessions'), { recursive: true });
+        writeFileSync(
+          path.join(dataDir, 'agent', 'sessions', `${id}.jsonl`),
+          [
+            { k: 'meta', id, createdAt: at, mode: 'manual', ...(toolset ? { toolset } : {}) },
+            { k: 'msg', msg: { role: 'user', content: [{ type: 'text', text: 'earlier' }] } },
+            { k: 'msg', msg: { role: 'assistant', content: [{ type: 'text', text: 'ok' }] } },
+          ]
+            .map((l) => JSON.stringify(l))
+            .join('\n') + '\n',
+          { mode: 0o600 },
+        );
+        return id;
+      };
+      const old = saved('e');
+      const second = saved('f', 2);
       await s.restartServer();
 
-      script([{ text: 'still here' }]);
-      await runToEnd(old, 'and now?');
-      const sentOld = fake.requests[0]!;
-      expect(sentOld.system).toBe(v1.system);
-      expect(JSON.parse(JSON.stringify(sentOld.tools))).toEqual(v1.tools);
+      for (const [id, want] of [
+        [old, v1],
+        [second, v2],
+      ] as const) {
+        script([{ text: 'still here' }]);
+        await runToEnd(id, 'and now?');
+        const sent = fake.requests[0]!;
+        expect(sent.system).toBe(want.system);
+        expect(JSON.parse(JSON.stringify(sent.tools))).toEqual(want.tools);
+      }
 
       const fresh = await newSession();
       script([{ text: 'hi' }]);
       await runToEnd(fresh, 'hello');
       const sentNew = fake.requests[0]!;
       expect(sentNew.tools.map((t) => t.name)).toEqual([
-        ...v1.tools.slice(0, 11).map((t) => (t as { name: string }).name),
-        'outline',
-        'find_symbol',
-        'repo_map',
-        'read_symbol',
+        ...v2.tools.slice(0, 15).map((t) => t.name),
+        'find_references',
+        'call_hierarchy',
+        'impact',
         'run_command',
         'open_in_editor',
       ]);
-      // The 13 older tools are sent to new conversations unchanged too.
-      for (const t of v1.tools as { name: string }[]) {
+      // The older tools are sent to new conversations unchanged too.
+      for (const t of v2.tools) {
         expect(sentNew.tools.find((n) => n.name === t.name)).toEqual(t);
       }
-      expect(sentNew.system).toContain('repo_map');
-      expect(sentNew.system).not.toBe(v1.system);
+      expect(sentNew.system).toContain('call_hierarchy');
+      expect(sentNew.system).not.toBe(v2.system);
     });
 
     it('Plan mode refuses changes and the file stays as it was', async () => {

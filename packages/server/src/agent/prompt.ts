@@ -39,6 +39,17 @@ export const SYSTEM_PROMPT_V2 = SYSTEM_PROMPT.replace(
 );
 if (SYSTEM_PROMPT_V2 === SYSTEM_PROMPT) throw new Error('SYSTEM_PROMPT_V2: anchor line not found');
 
+const CODE_LINE_V2 =
+  '- To find your way around code, start with repo_map, outline and find_symbol, and read single definitions with read_symbol rather than whole files. Use search_text for other uses of a name.';
+
+/** Tool set 3 adds the code graph: references, call hierarchy and impact. */
+export const SYSTEM_PROMPT_V3 = SYSTEM_PROMPT_V2.replace(
+  CODE_LINE_V2,
+  '- To find your way around code, start with repo_map, outline and find_symbol, and read single definitions with read_symbol rather than whole files. find_references and call_hierarchy show calls and imports by name; before changing a shared function or file, impact lists what uses it and which tests to run. Use search_text for other mentions of a name.',
+);
+if (SYSTEM_PROMPT_V3 === SYSTEM_PROMPT_V2)
+  throw new Error('SYSTEM_PROMPT_V3: anchor line not found');
+
 const MODE_TEXT: Record<AgentMode, string> = {
   plan:
     'Plan mode: you may read, list and search only. File changes, commands and IDE actions are ' +
