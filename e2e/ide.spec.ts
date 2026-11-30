@@ -165,6 +165,104 @@ test('API keys are stored on the server and never shown again', async ({ page })
   await expect(row).toBeHidden();
 });
 
+test('Settings → Code intelligence: profiles, their costs, warnings for the machine, and Off', async ({
+  page,
+}) => {
+  await login(page);
+  // A small machine with one server installed: the big profiles do not fit, Balanced warns.
+  await page.route('**/api/code/machine', (route) =>
+    route.fulfill({
+      json: {
+        totalMb: 3700,
+        cores: 2,
+        servers: {
+          typescript: '/usr/bin/typescript-language-server',
+          python: null,
+          web: null,
+          bash: null,
+          go: null,
+          rust: null,
+          cpp: null,
+        },
+      },
+    }),
+  );
+  await page.getByRole('button', { name: 'Settings' }).click();
+  const section = page.getByRole('region', { name: 'Code intelligence' });
+  const profiles = section.getByRole('radiogroup', { name: 'Code intelligence profile' });
+  const radio = (name: string) => profiles.getByRole('radio', { name: new RegExp(`^${name}`) });
+  const drawbacks = section.getByRole('list', { name: 'Drawbacks' });
+  const warnings = section.getByRole('list', { name: 'Warnings for this selection' });
+  const saveButton = section.getByRole('button', { name: 'Save', exact: true });
+  const symbols = () => page.request.get('/api/code/symbols?q=hello');
+
+  try {
+    await expect(profiles.getByRole('radio')).toHaveCount(5);
+    await expect(radio('Balanced')).toHaveAttribute('aria-checked', 'true');
+    await expect(radio('Balanced')).toContainText('700 MB–2.3 GB · needs 4 GB');
+    await expect(radio('Performance')).toBeDisabled();
+    await expect(radio('Performance')).toContainText('Needs about 16 GB; this machine has 3.6 GB.');
+    await expect(section.getByTestId('ci-machine')).toContainText(
+      '3.6 GB of memory, 2 cores. Language servers installed: TypeScript/JS.',
+    );
+    await expect(drawbacks).toContainText('First use of a language waits for its server.');
+    await expect(warnings).toContainText('Warning: The worst case, 2.3 GB, is over half');
+    await expect(warnings).toContainText('Not installed: Python (pyright-langserver), web files');
+
+    // Off: nothing runs, and the code routes (and the agent's code tools) say so.
+    await radio('Off').click();
+    await expect(drawbacks).toContainText('the agent searches by text');
+    await expect(warnings).toBeHidden();
+    await saveButton.click();
+    await expect(section).toContainText('Saved.');
+    await expect.poll(async () => (await symbols()).status()).toBe(409);
+    expect((await (await symbols()).json()).error).toMatch(/Code intelligence is off/);
+
+    // Editing a value makes it Custom, with its notes; a danger asks before saving.
+    await radio('Balanced').click();
+    await section.getByText('Advanced').click();
+    await section.getByLabel('Rust').check();
+    await expect(radio('Custom')).toHaveAttribute('aria-checked', 'true');
+    await expect(section).toContainText('Drawbacks of this selection');
+    await expect(drawbacks).toContainText('Rust alone can use 2–4 GB.');
+    await expect(section).toContainText('A server stops and restarts above 1.5 GB');
+    await expect(warnings).toContainText('Danger: The worst case');
+    await expect(warnings).toContainText('Warning: rust-analyzer usually needs 2 GB');
+    await saveButton.click();
+    const confirm = section.getByRole('alert');
+    await expect(confirm).toContainText('Save anyway?');
+    await confirm.getByRole('button', { name: 'Cancel' }).click();
+    await expect(confirm).toBeHidden();
+    await saveButton.click();
+    await confirm.getByRole('button', { name: 'Save anyway' }).click();
+    await expect(section).toContainText('Saved.');
+    await expect.poll(async () => (await symbols()).status()).toBe(200);
+
+    // Back to Balanced: no danger, so no question.
+    await radio('Balanced').click();
+    await saveButton.click();
+    await expect(section).toContainText('Saved.');
+    await expect(radio('Balanced')).toHaveAttribute('aria-checked', 'true');
+  } finally {
+    // Whatever happened above, later tests need the code tools on.
+    await page.request.put('/api/code/settings', {
+      headers: { 'x-requested-with': 'mindxyz' },
+      data: {
+        engine: 'servers',
+        languages: ['typescript', 'python', 'web'],
+        maxServers: 3,
+        memoryCapMb: 1536,
+        idleStopMinutes: 10,
+        startServers: 'on-use',
+        preciseIndex: 'off',
+        cpuPriority: 'low',
+        agentErrors: true,
+        codeExecution: false,
+      },
+    });
+  }
+});
+
 test('"Log out other devices" signs out another browser', async ({ page, browser }) => {
   const other = await browser.newPage();
   try {

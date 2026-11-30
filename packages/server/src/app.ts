@@ -17,7 +17,8 @@ import { TokenStore, registerTokenRoutes } from './auth/tokens';
 import type { Config } from './config';
 import { HttpError, errorHandler } from './http';
 import { registerMcpEndpoint } from './mcp/endpoint';
-import { hostGet, registerHostProxy } from './proxy';
+import { CodeIntelStore, registerCodeIntelRoutes } from './code/settings';
+import { hostGet, hostRequest, registerHostProxy } from './proxy';
 import { SecretStore, registerSecretRoutes } from './secrets';
 import { createToolRegistry } from './tools';
 import { hostWorkspaceClient, inProcessWorkspaceClient } from './tools/workspaceClient';
@@ -115,6 +116,18 @@ export async function buildApp(config: Config, opts: AppOptions = {}): Promise<F
   registerSecretRoutes(app, secrets, { isolated: socketPath !== null });
   const tokens = new TokenStore(config.dataDir, warn);
   registerTokenRoutes(app, tokens);
+  // Code intelligence settings live here; the workspace applies them (see code/settings.ts).
+  registerCodeIntelRoutes(
+    app,
+    new CodeIntelStore(config.dataDir, warn),
+    socketPath
+      ? async (values) =>
+          (await hostRequest(socketPath, 'PUT', '/host/code/settings', values, 5000)).status === 200
+      : async (values) => {
+          app.codeIntel.apply(values);
+          return true;
+        },
+  );
 
   // One tool registry and one way to the workspace for every AI client: MCP and the agent.
   const registry = createToolRegistry();

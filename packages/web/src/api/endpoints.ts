@@ -14,6 +14,9 @@ import type {
   AgentSpendingResponse,
   AgentStatus,
   AuditResponse,
+  CodeIntelSettingsResponse,
+  CodeIntelValues,
+  CodeMachineResponse,
   CreateRequest,
   CreateTokenRequest,
   CreateTokenResponse,
@@ -102,6 +105,11 @@ export const api = {
     apiSend<CreateTokenResponse>('POST', '/api/tokens', body),
   revokeToken: (id: string) =>
     apiSend<{ ok: true }>('DELETE', `/api/tokens/${encodeURIComponent(id)}`),
+
+  codeSettings: () => apiGet<CodeIntelSettingsResponse>('/api/code/settings'),
+  saveCodeSettings: (values: CodeIntelValues) =>
+    apiSend<CodeIntelSettingsResponse>('PUT', '/api/code/settings', values),
+  codeMachine: () => apiGet<CodeMachineResponse>('/api/code/machine'),
 
   agentStatus: () => apiGet<AgentStatus>('/api/agent/status'),
   agentSpending: () => apiGet<AgentSpendingResponse>('/api/agent/spending'),

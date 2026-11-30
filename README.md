@@ -221,6 +221,18 @@ The code tools let a client find its way around code without reading whole files
 
 The index follows `.gitignore` (inside git repositories) and leaves out files over 1 MB and minified files. It is kept in a SQLite file per workspace in the terminal user's state folder (`~/.local/state/mindxyz/code-*.sqlite`, mode 600; `CODE_INDEX_DIR` to move it), never in the workspace, so after a restart it re-reads only files whose size or time changed, and re-parses those whose content hash changed. A new file shows up within about 10 seconds. A query on a very large workspace stops after 20 seconds and says so; the next one carries on from where it got to. A rule written for `read_file`, such as `deny read_file(secrets/**)`, also covers `outline` and `read_symbol`.
 
+**Settings → Code intelligence** chooses how much memory and CPU this may use, with five profiles:
+
+| Profile            | Runs                                              | Extra memory, typical to worst | Needs about |
+| ------------------ | ------------------------------------------------- | ------------------------------ | ----------- |
+| Off                | Nothing; the code routes and tools say it is off  | none                           | any         |
+| Lite               | The code graph                                    | 30 MB–120 MB                   | 1 GB        |
+| Balanced (default) | Graph + servers for TypeScript, Python, web files | 700 MB–2.3 GB                  | 4 GB        |
+| Performance        | All languages, precise index when idle            | 2.1 GB–10 GB                   | 16 GB       |
+| Maximum            | Everything warm, re-index on every save           | 2.2 GB–10 GB                   | 16 GB       |
+
+Editing any value under **Advanced** makes it Custom. Every control says what its value gives and what it costs, the selected profile's drawbacks are listed, and the selection is checked against the machine the workspace runs on (memory, or the container's limit, CPUs, and which language servers are installed): a worst case over half the memory warns, over three quarters is a danger that Save asks to confirm, and profiles that need more memory than the machine has are greyed out. "Needs about" is the memory whose three quarters holds the worst case. The memory figures are estimates until language servers arrive and are measured. Today only the engine applies (Off, or the code graph); the language-server values are kept and apply when the servers do. The settings are kept by the server (`DATA_DIR/code-intel.json`, mode 600) and sent to the workspace host when the server starts and on every change (again and again until the host answers); the host keeps a copy for its own restarts, but never with "Let language servers run project code" on, which only the server can turn on.
+
 ## The agent
 
 The **Agent** panel (✦ in the activity bar, or _Agent_ in the phone's bottom bar) is Claude (or Gemini, or a model behind an OpenAI-compatible server) working in your workspace. It runs on the server, with the same tools as MCP clients (including the code index), and keeps going if you close the browser. Your API key is never sent to the browser.

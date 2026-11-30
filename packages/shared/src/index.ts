@@ -4,3 +4,4 @@ export * from './features';
 export * from './admin';
 export * from './agent';
 export * from './code';
+export * from './codeIntel';

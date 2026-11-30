@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import websocket from '@fastify/websocket';
 import fs from 'node:fs/promises';
+import path from 'node:path';
 import {
   PathQuery,
   UiOpenRequest,
@@ -19,6 +20,7 @@ import { registerTransferRoutes } from './fs/transfer';
 import { gitDiff, gitFile, gitStatus } from './git/status';
 import { HttpError, parseInput } from './http';
 import { codeStoreFile, registerCodeRoutes } from './code/routes';
+import { CodeIntelRuntime } from './code/runtime';
 import { createFileLister } from './search/fileList';
 import { registerSearchRoutes } from './search/routes';
 import { detectTasks } from './tasks/detect';
@@ -60,9 +62,14 @@ export async function registerWorkspace(
   });
   const files = createFileLister(config.rgPath, guard.root);
   await registerSearchRoutes(app, guard, { rgPath: config.rgPath, files });
-  registerCodeRoutes(app, guard, files, {
+  const warn = (msg: string) => app.log.warn(msg);
+  const codeIntel = new CodeIntelRuntime(
+    config.codeIndexDir ? path.join(config.codeIndexDir, 'code-intel.json') : null,
+    warn,
+  );
+  registerCodeRoutes(app, guard, files, codeIntel, {
     storeFile: codeStoreFile(config.codeIndexDir, guard.root),
-    warn: (msg) => app.log.warn(msg),
+    warn,
   });
   app.get('/api/tasks', async (): Promise<TasksResponse> => ({
     tasks: await detectTasks(guard.root),
@@ -96,6 +103,7 @@ export async function registerWorkspace(
     return { ok: true, clients };
   });
   app.decorate('workspaceHub', hub);
+  app.decorate('codeIntel', codeIntel);
   return hub;
 }
 
@@ -103,5 +111,7 @@ declare module 'fastify' {
   interface FastifyInstance {
     /** Terminals and the file watcher of the workspace this instance serves. */
     workspaceHub: ReturnType<typeof registerWs>;
+    /** The code intelligence settings this workspace applies (sent by the server). */
+    codeIntel: CodeIntelRuntime;
   }
 }

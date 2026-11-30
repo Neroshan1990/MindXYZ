@@ -162,6 +162,15 @@ export class CodeIndex {
     return { files, total: code.length, complete };
   }
 
+  /** Drop what is held in memory (code intelligence turned off); the store keeps the rest. */
+  release() {
+    this.queue = this.queue.then(() => {
+      this.outlines.clear();
+      this.ctx = null;
+      this.ctxFor = null;
+    });
+  }
+
   /** The file list changed: read the manifests again and re-point imports. */
   private async rebuildContext(all: readonly string[]) {
     const manifests = { packages: new Map<string, string>(), goModules: new Map<string, string>() };

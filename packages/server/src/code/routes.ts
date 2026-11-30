@@ -11,6 +11,7 @@ import {
   CodeSymbolsQuery,
   type CodeCallsResponse,
   type CodeImpactResponse,
+  type CodeMachineResponse,
   type CodeMapResponse,
   type CodeOutlineResponse,
   type CodeReferencesResponse,
@@ -22,8 +23,12 @@ import type { FileLister } from '../search/fileList';
 import { CodeIndex, MAX_OUTLINE_FILE_BYTES, type CodeIndexOptions } from './index';
 import { matchSymbols, twoLevels } from './match';
 import { OUTLINE_EXTENSIONS, codeLanguageOf } from './outline';
+import { detectMachine, type CodeIntelRuntime } from './runtime';
 
 const SUPPORTED = OUTLINE_EXTENSIONS.map((e) => `.${e}`).join(', ');
+
+/** Answer while code intelligence is off (the settings route is the server's, in single-process mode). */
+const ALWAYS_ON = new Set(['/api/code/machine', '/api/code/settings']);
 
 /** Strips "./", leading and trailing slashes from a folder query. */
 const cleanPrefix = (p: string) =>
@@ -33,14 +38,28 @@ const cleanPrefix = (p: string) =>
     .replace(/\/+$/, '')
     .replace(/^\.$/, '');
 
-/** The code index and graph routes (/api/code/*), on the workspace host. */
+/**
+ * The code index and graph routes (/api/code/*), on the workspace host. They answer 409 while
+ * the owner has code intelligence off; /api/code/machine always answers.
+ */
 export function registerCodeRoutes(
   app: FastifyInstance,
   guard: PathGuard,
   files: FileLister,
+  runtime: CodeIntelRuntime,
   opts: CodeIndexOptions = {},
 ) {
   const index = new CodeIndex(guard, files, opts);
+  // Turning it off gives the parsed outlines' memory back; the SQLite file stays for next time.
+  runtime.onChange((v) => {
+    if (v.engine === 'off') index.release();
+  });
+  app.addHook('onRequest', async (req) => {
+    const url = req.url.split('?')[0] ?? '';
+    if (url.startsWith('/api/code/') && !ALWAYS_ON.has(url)) runtime.assertOn();
+  });
+
+  app.get('/api/code/machine', async (): Promise<CodeMachineResponse> => detectMachine(guard.root));
 
   /** A folder or file to search under: '' for the whole workspace; 404 when it is not there. */
   const scope = async (raw: string) => {

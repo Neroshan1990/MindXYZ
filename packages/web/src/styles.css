@@ -2433,6 +2433,166 @@ select {
   gap: 2px;
 }
 
+/* ---------- Settings → Code intelligence ---------- */
+.ci-profiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 6px;
+}
+.ci-profile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-height: var(--touch);
+  padding: 8px 10px;
+  text-align: left;
+  font: inherit;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.ci-profile:hover:not(:disabled) {
+  background: var(--hover);
+}
+.ci-profile.selected {
+  border-color: var(--accent);
+  background: var(--selected);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.ci-profile:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+.ci-profile-name {
+  font-weight: 600;
+  font-size: 13px;
+}
+.ci-profile-runs,
+.ci-profile-mem,
+.ci-profile-why {
+  font-size: 12px;
+  color: var(--muted);
+}
+.ci-profile-mem {
+  font-variant-numeric: tabular-nums;
+}
+.ci-profile-why {
+  color: var(--text);
+}
+.ci-drawbacks p {
+  margin: 0 0 2px;
+}
+.ci-drawbacks ul {
+  margin: 0;
+  padding-left: 18px;
+}
+.ci-warnings {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+.ci-warning {
+  display: flex;
+  gap: 6px;
+  padding: 4px 8px;
+  border-left: 3px solid var(--accent);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+}
+.ci-warning.warn {
+  border-left-color: var(--warn);
+  background: var(--warn-bg);
+}
+.ci-warning.danger {
+  border-left-color: var(--bad);
+  background: color-mix(in srgb, var(--bad) 12%, var(--surface));
+}
+/* Drawn, not a font glyph: ⓘ and ⛔ are missing from many system fonts. */
+.ci-warning-icon {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+  border-radius: 50%;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  color: #fff;
+  background: var(--accent);
+}
+.ci-warning.warn .ci-warning-icon {
+  background: var(--warn);
+}
+.ci-warning.danger .ci-warning-icon {
+  border-radius: 3px;
+  background: var(--bad);
+}
+.ci-advanced {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ci-advanced[open] > summary {
+  margin-bottom: 6px;
+}
+.ci-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 6px;
+}
+.ci-note {
+  margin: 0;
+  color: var(--muted);
+}
+.ci-note b {
+  color: var(--text);
+  font-weight: 600;
+}
+.ci-languages {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 0 10px;
+}
+.ci-languages legend {
+  padding: 0;
+  margin-bottom: 2px;
+}
+.ci-field input[type='number'] {
+  width: 6em;
+}
+.ci-confirm {
+  padding: 6px 8px;
+  border-left: 3px solid var(--bad);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--bad) 12%, var(--surface));
+}
+.ci-confirm p {
+  margin: 0 0 6px;
+}
+.ci-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.ci-actions > span {
+  margin-right: auto;
+}
+
 /* Touch screens: 44px targets in the agent panel; 16px text so iOS doesn't zoom on focus. */
 @media (pointer: coarse) {
   select,
