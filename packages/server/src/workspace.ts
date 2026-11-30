@@ -18,6 +18,8 @@ import { registerFsRoutes } from './fs/routes';
 import { registerTransferRoutes } from './fs/transfer';
 import { gitDiff, gitFile, gitStatus } from './git/status';
 import { HttpError, parseInput } from './http';
+import { registerCodeRoutes } from './code/routes';
+import { createFileLister } from './search/fileList';
 import { registerSearchRoutes } from './search/routes';
 import { detectTasks } from './tasks/detect';
 import { registerWs } from './ws';
@@ -36,7 +38,7 @@ export interface WorkspaceOptions {
 }
 
 /**
- * Everything that touches the workspace: file, search, task, git and exec routes, and the /ws hub
+ * Everything that touches the workspace: file, search, code index, task, git and exec routes, and the /ws hub
  * with terminals and file watching. Mounted by the workspace host (split mode, the default for
  * deployments) or directly by the server (single-process mode, used in development and tests).
  * Authentication is not done here: the caller puts it in front.
@@ -56,7 +58,9 @@ export async function registerWorkspace(
     maxUploadBytes: config.maxUploadMb * 1024 * 1024,
     changes,
   });
-  await registerSearchRoutes(app, guard, { rgPath: config.rgPath });
+  const files = createFileLister(config.rgPath, guard.root);
+  await registerSearchRoutes(app, guard, { rgPath: config.rgPath, files });
+  registerCodeRoutes(app, guard, files);
   app.get('/api/tasks', async (): Promise<TasksResponse> => ({
     tasks: await detectTasks(guard.root),
   }));

@@ -1,5 +1,4 @@
 import path from 'node:path';
-import { z } from 'zod';
 import {
   AgentSettings,
   PROVIDER_KEY_NAMES,
@@ -27,17 +26,17 @@ import { lineDiff } from './diff';
 import { alwaysRuleFor, decide, isCompoundCommand } from './policy';
 import { listOpenAIModels } from './openai';
 import { addUsage, contextTokens, emptyUsage, ratesFor, totalTokens } from './pricing';
-import { modeMessage, SYSTEM_PROMPT } from './prompt';
+import { modeMessage } from './prompt';
 import {
   ProviderError,
   isToolUse,
   type ContentBlock,
   type Provider,
-  type ProviderTool,
   type ToolUseBlock,
 } from './provider';
 import { MAX_SESSIONS, MAX_SESSION_BYTES, SessionStore, type AgentSession } from './sessions';
 import { AgentSettingsStore, SpendLedger } from './settings';
+import { CURRENT_TOOLSET, resolveToolsets, type ResolvedToolset } from './toolsets';
 import { SnapshotStore, isEditTool, type Capture } from './snapshots';
 
 /** Room for thinking plus a long reply (Opus 5.5 thinks within max_tokens). */
@@ -90,15 +89,6 @@ const clip = (text: string, max: number) =>
     ? text
     : `${text.slice(0, Math.floor(max * 0.6))}\n[… ${text.length - max} characters cut …]\n${text.slice(-Math.floor(max * 0.4))}`;
 
-/** The tool list as the model sees it: every tool, always, in a fixed order. */
-export function toolsForModel(registry: ToolRegistry): ProviderTool[] {
-  return registry.allowed(TOKEN_SCOPES).map((t) => {
-    const schema = z.toJSONSchema(t.input, { io: 'input' }) as Record<string, unknown>;
-    delete schema.$schema;
-    return { name: t.name, description: t.description, input_schema: schema };
-  });
-}
-
 export function summarize(name: string, input: unknown): AgentToolSummary {
   const o = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
   const s = (k: string) => (typeof o[k] === 'string' ? (o[k] as string) : undefined);
@@ -109,6 +99,7 @@ export function summarize(name: string, input: unknown): AgentToolSummary {
   if (s('command') !== undefined) out.command = clip(s('command')!, 2000);
   if (s('cwd') !== undefined) out.cwd = s('cwd');
   if (s('query') !== undefined) out.query = s('query');
+  if (s('name') !== undefined) out.query = s('name'); // find_symbol, read_symbol
   if (name === 'write_file' && s('content') !== undefined)
     out.bytes = Buffer.byteLength(s('content')!);
   if (name === 'edit_file') {
@@ -145,7 +136,8 @@ export class AgentService {
   readonly settings: AgentSettingsStore;
   readonly ledger: SpendLedger;
   readonly snapshots: SnapshotStore;
-  private readonly tools: ProviderTool[];
+  /** The system prompt and tools of each tool set version (toolsets.ts). */
+  private readonly toolsets: Map<number, ResolvedToolset>;
   private readonly runs = new Map<string, Run>();
 
   constructor(private readonly deps: AgentDeps) {
@@ -154,7 +146,7 @@ export class AgentService {
     this.settings = new AgentSettingsStore(dir, deps.warn);
     this.ledger = new SpendLedger(dir, deps.warn);
     this.snapshots = new SnapshotStore(dir, deps.workspace, deps.warn);
-    this.tools = toolsForModel(deps.registry);
+    this.toolsets = resolveToolsets(deps.registry);
   }
 
   /** The models the settings offer, and whether each has its provider's key. */
@@ -188,7 +180,12 @@ export class AgentService {
       throw new HttpError(409, `At most ${MAX_SESSIONS} sessions; delete some first`);
     }
     const settings = this.settings.get();
-    return this.sessions.create(this.allowedMode(mode ?? settings.defaultMode), title, settings);
+    return this.sessions.create(
+      this.allowedMode(mode ?? settings.defaultMode),
+      title,
+      settings,
+      CURRENT_TOOLSET,
+    );
   }
 
   /** A session as listed, with Settings filling in what it doesn't choose itself. */
@@ -378,6 +375,13 @@ export class AgentService {
       );
     }
     const key = this.deps.apiKey(info.provider);
+    const toolset = this.toolsets.get(s.toolset);
+    if (!toolset) {
+      throw new HttpError(
+        409,
+        'This conversation was started by a newer MindXYZ version; start a new conversation',
+      );
+    }
     if (s.bytes > MAX_SESSION_BYTES) {
       throw new HttpError(409, 'This session is full (20 MB); start a new one');
     }
@@ -393,7 +397,8 @@ export class AgentService {
       done: Promise.resolve(),
     };
     this.runs.set(id, run);
-    run.done = this.loop(s, run, text, info, effort, this.deps.provider(info, key, settings))
+    const provider = this.deps.provider(info, key, settings);
+    run.done = this.loop(s, run, text, info, effort, provider, toolset)
       .catch((err: unknown) => {
         this.deps.warn(`Agent run failed: ${String(err)}`);
         this.end(s, 'error', `Internal error: ${(err as Error).message}`);
@@ -438,6 +443,7 @@ export class AgentService {
     info: AgentModelInfo,
     effort: AgentEffort,
     provider: Provider,
+    toolset: ResolvedToolset,
   ) {
     const at = () => new Date().toISOString();
     s.emit({ type: 'state', state: 'running' });
@@ -497,8 +503,8 @@ export class AgentService {
               effort,
               // A local model's window can be small: leave room for the conversation.
               maxTokens: Math.min(MAX_TOKENS, Math.floor(info.context / 4)),
-              system: SYSTEM_PROMPT,
-              tools: this.tools,
+              system: toolset.system,
+              tools: toolset.tools,
               messages: s.messages,
               compactAt,
             },

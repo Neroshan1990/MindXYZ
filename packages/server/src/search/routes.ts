@@ -10,21 +10,20 @@ import {
 } from '@mindxyz/shared';
 import type { PathGuard } from '../fs/pathGuard';
 import { HttpError, parseInput } from '../http';
+import { RG_BASE_ARGS, rgMissing, type FileLister } from './fileList';
 import { rankPaths } from './fuzzy';
 
 export interface SearchOptions {
   rgPath: string;
+  /** The workspace's file list (shared with the code index). */
+  files: FileLister;
   /** Stop text search after this many matches. */
   maxMatches?: number;
   maxFiles?: number;
   timeoutMs?: number;
 }
 
-const MAX_LISTED_FILES = 200_000;
-const FILE_LIST_TTL_MS = 10_000;
-
-/** Shared rg flags: search hidden files but never .git; .gitignore is respected. */
-const BASE_ARGS = ['--hidden', '--glob', '!.git/'];
+const BASE_ARGS = RG_BASE_ARGS;
 
 export async function registerSearchRoutes(
   app: FastifyInstance,
@@ -34,38 +33,7 @@ export async function registerSearchRoutes(
   const maxMatches = opts.maxMatches ?? 2000;
   const maxFiles = opts.maxFiles ?? 500;
   const timeoutMs = opts.timeoutMs ?? 15_000;
-
-  // ---------------------------------------------------------------- file list (quick open)
-  let cache: { at: number; files: Promise<string[]> } | null = null;
-
-  const listFiles = (): Promise<string[]> =>
-    new Promise((resolve, reject) => {
-      const files: string[] = [];
-      const rg = spawn(opts.rgPath, ['--files', ...BASE_ARGS], { cwd: guard.root });
-      const rl = createInterface({ input: rg.stdout });
-      rl.on('line', (line) => {
-        if (files.length < MAX_LISTED_FILES) files.push(line);
-        else rg.kill();
-      });
-      rg.on('error', (err) => reject(rgMissing(err)));
-      rg.on('close', () => resolve(files));
-    });
-
-  const fileList = () => {
-    if (!cache || Date.now() - cache.at > FILE_LIST_TTL_MS) {
-      cache = { at: Date.now(), files: listFiles() };
-      cache.files.catch(() => (cache = null));
-    }
-    return cache.files;
-  };
-
-  const rgMissing = (err: Error) =>
-    (err as NodeJS.ErrnoException).code === 'ENOENT'
-      ? new HttpError(
-          501,
-          'Search needs ripgrep (rg). Install it on the server, e.g. apt install ripgrep.',
-        )
-      : err;
+  const fileList = opts.files;
 
   app.get('/api/search/files', async (req): Promise<FileSearchResponse> => {
     const { q, limit } = parseInput(FileSearchQuery, req.query);

@@ -19,7 +19,7 @@ import { isToolUse } from './provider';
 /**
  * Agent sessions, one append-only JSONL file each (DATA_DIR/agent/sessions/<id>.jsonl, mode 600).
  * Lines are never rewritten:
- * - meta: the session's id, creation time, mode, and model and effort (older files: none)
+ * - meta: the session's id, creation time, mode, model and effort, and tool set (older files: none)
  * - msg: one message exactly as sent to the model (assistant content verbatim, thinking included),
  *   so history replays byte for byte
  * - ev: one event for the UI (with its seq)
@@ -43,6 +43,8 @@ type Line =
       mode: AgentMode;
       model?: AgentModel;
       effort?: AgentEffort;
+      /** The tool set and system prompt version (toolsets.ts); older files: 1. */
+      toolset?: number;
     }
   | { k: 'msg'; msg: ProviderMessage; mode?: AgentMode }
   | { k: 'ev'; seq: number; event: AgentEvent };
@@ -58,6 +60,11 @@ export class AgentSession {
   mode: AgentMode;
   /** The conversation's own model and effort; null = follow Settings (sessions from before). */
   choice: ModelChoice | null = null;
+  /**
+   * Which tools and system prompt this conversation is sent (toolsets.ts). Fixed for its life: the
+   * prompt cache and earlier thinking need them unchanged. Files from before toolsets: 1.
+   */
+  toolset = 1;
   usage: AgentUsage = emptyUsage();
   state: AgentSessionState = 'idle';
   readonly messages: ProviderMessage[] = [];
@@ -95,6 +102,7 @@ export class AgentSession {
       createdAt: this.createdAt,
       mode: this.mode,
       ...(this.choice ?? {}),
+      toolset: this.toolset,
     });
   }
 
@@ -161,6 +169,7 @@ export class AgentSession {
       if (line.k === 'meta') {
         s = new AgentSession(line.id, line.createdAt, line.mode, file);
         if (line.model && line.effort) s.choice = { model: line.model, effort: line.effort };
+        if (typeof line.toolset === 'number') s.toolset = line.toolset;
       } else if (!s) {
         return null;
       } else if (line.k === 'msg') {
@@ -263,7 +272,7 @@ export class SessionStore {
     return this.sessions.size;
   }
 
-  create(mode: AgentMode, title?: string, choice?: ModelChoice): AgentSession {
+  create(mode: AgentMode, title?: string, choice?: ModelChoice, toolset = 1): AgentSession {
     let id: string;
     do id = `as_${randomBytes(8).toString('hex')}`;
     while (this.sessions.has(id));
@@ -274,6 +283,7 @@ export class SessionStore {
     }
     const s = new AgentSession(id, new Date().toISOString(), mode, file);
     if (choice) s.choice = { model: choice.model, effort: choice.effort };
+    s.toolset = toolset;
     s.writeMeta();
     if (title) s.emit({ type: 'title', title });
     this.sessions.set(id, s);

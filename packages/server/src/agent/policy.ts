@@ -107,6 +107,12 @@ type Purpose = 'allow' | 'block';
  * ends allowed) and compound commands never match; for deny and ask rules one match is enough,
  * and each part of a compound command is tried.
  */
+/**
+ * Tools that read a file's contents like read_file does: a rule written for read_file (say "deny
+ * read_file(secrets/**)") covers them too.
+ */
+const RULE_ALIASES: Record<string, string> = { read_symbol: 'read_file', outline: 'read_file' };
+
 export function ruleMatches(
   rule: string,
   toolName: string,
@@ -114,7 +120,7 @@ export function ruleMatches(
   purpose: Purpose,
 ): boolean {
   const { tool, arg } = parseRule(rule);
-  if (tool !== '*' && tool !== toolName) return false;
+  if (tool !== '*' && tool !== toolName && tool !== RULE_ALIASES[toolName]) return false;
   if (arg === null) return true;
   const kind = toolName === 'run_command' ? 'command' : 'path';
   const re = globToRegExp(kind === 'path' ? normalizePath(arg) : arg.trim(), kind);

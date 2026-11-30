@@ -18,6 +18,10 @@ const READ_TOOLS = [
   'search_text',
   'git_status',
   'git_diff',
+  'outline',
+  'find_symbol',
+  'repo_map',
+  'read_symbol',
 ];
 
 type CallResult = { content: { type: string; text?: string }[]; isError?: boolean };

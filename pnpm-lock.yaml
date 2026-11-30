@@ -220,6 +220,30 @@ importers:
       '@fastify/websocket':
         specifier: ^11.3.6
         version: 11.3.6
+      '@lezer/common':
+        specifier: 1.5.5
+        version: 1.5.5
+      '@lezer/cpp':
+        specifier: 1.1.6
+        version: 1.1.6
+      '@lezer/go':
+        specifier: 1.0.1
+        version: 1.0.1
+      '@lezer/java':
+        specifier: 1.1.5
+        version: 1.1.5
+      '@lezer/javascript':
+        specifier: 1.5.6
+        version: 1.5.6
+      '@lezer/markdown':
+        specifier: 1.8.1
+        version: 1.8.1
+      '@lezer/python':
+        specifier: 1.1.19
+        version: 1.1.19
+      '@lezer/rust':
+        specifier: 1.0.3
+        version: 1.0.3
       '@modelcontextprotocol/node':
         specifier: 2.1.2
         version: 2.1.2(@modelcontextprotocol/server@2.4.0)

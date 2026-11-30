@@ -132,10 +132,10 @@ for (const split of [false, true]) {
       });
       expect((await detail(id)).session.title).toBe('What does a.txt say?');
 
-      // What the model was sent: all 13 tools, a constant system prompt, the mode as a system
+      // What the model was sent: all 17 tools, a constant system prompt, the mode as a system
       // message after the user's, and the second request extends the first.
       const [r1, r2] = fake.requests;
-      expect(r1!.tools).toHaveLength(13);
+      expect(r1!.tools).toHaveLength(17);
       expect(r1!.messages.map((m) => m.role)).toEqual(['user', 'system']);
       expect(String(r1!.messages[1]!.content)).toMatch(/Manual mode/);
       expect(r2!.system).toBe(r1!.system);
@@ -143,6 +143,85 @@ for (const split of [false, true]) {
       expect(r2!.messages.slice(0, r1!.messages.length)).toEqual(r1!.messages);
       expect(r2!.messages.at(-1)).toMatchObject({ role: 'user' });
       expect(JSON.stringify(r2!.messages.at(-1))).toContain('1\\thello');
+    });
+
+    it('code tools find and read definitions; Plan mode allows them', async () => {
+      mkdirSync(file('lib'), { recursive: true });
+      writeFileSync(
+        file('lib/shapes.ts'),
+        'export class Box {\n  area(): number {\n    return 1;\n  }\n}\nexport function make() {\n  return new Box();\n}\n',
+      );
+      const id = await newSession('plan');
+      script([
+        {
+          tools: [
+            { name: 'find_symbol', input: { name: 'Box.area' } },
+            { name: 'read_symbol', input: { path: 'lib/shapes.ts', name: 'area' } },
+            { name: 'repo_map', input: { path: 'lib' } },
+            { name: 'outline', input: { path: 'lib/shapes.ts' } },
+          ],
+        },
+        { text: 'Box.area returns 1.' },
+      ]);
+      expect(await runToEnd(id, 'What does Box.area return?')).toMatchObject({ reason: 'done' });
+      const res = await results(id);
+      expect(res.map((r) => r.ok)).toEqual([true, true, true, true]);
+      const sent = JSON.stringify(fake.requests[1]!.messages.at(-1));
+      expect(sent).toContain('lib/shapes.ts:2-4  method Box.area');
+      expect(sent).toContain('2\\t  area(): number {\\n3\\t    return 1;\\n4\\t  }');
+      expect(sent).toContain('class Box [1]: area');
+      expect(sent).toContain('6-8  export function make()');
+      // The tool rows in the panel show what was looked up.
+      const calls = (await events(id)).filter((e) => e.type === 'tool_call');
+      expect(calls[0]).toMatchObject({ name: 'find_symbol', summary: { query: 'Box.area' } });
+    });
+
+    it('a conversation keeps the tools and prompt it started with', async () => {
+      const v1 = JSON.parse(
+        readFileSync(path.join(import.meta.dirname, 'fixtures/agent-toolset-v1.json'), 'utf8'),
+      ) as { system: string; tools: unknown[] };
+      // A conversation saved before tool sets existed (no toolset in its first line).
+      const old = `as_${'0123456789abcdef'.slice(0, 15)}${split ? '1' : '0'}`;
+      const at = new Date().toISOString();
+      mkdirSync(path.join(dataDir, 'agent', 'sessions'), { recursive: true });
+      writeFileSync(
+        path.join(dataDir, 'agent', 'sessions', `${old}.jsonl`),
+        [
+          { k: 'meta', id: old, createdAt: at, mode: 'manual' },
+          { k: 'msg', msg: { role: 'user', content: [{ type: 'text', text: 'earlier' }] } },
+          { k: 'msg', msg: { role: 'assistant', content: [{ type: 'text', text: 'ok' }] } },
+        ]
+          .map((l) => JSON.stringify(l))
+          .join('\n') + '\n',
+        { mode: 0o600 },
+      );
+      await s.restartServer();
+
+      script([{ text: 'still here' }]);
+      await runToEnd(old, 'and now?');
+      const sentOld = fake.requests[0]!;
+      expect(sentOld.system).toBe(v1.system);
+      expect(JSON.parse(JSON.stringify(sentOld.tools))).toEqual(v1.tools);
+
+      const fresh = await newSession();
+      script([{ text: 'hi' }]);
+      await runToEnd(fresh, 'hello');
+      const sentNew = fake.requests[0]!;
+      expect(sentNew.tools.map((t) => t.name)).toEqual([
+        ...v1.tools.slice(0, 11).map((t) => (t as { name: string }).name),
+        'outline',
+        'find_symbol',
+        'repo_map',
+        'read_symbol',
+        'run_command',
+        'open_in_editor',
+      ]);
+      // The 13 older tools are sent to new conversations unchanged too.
+      for (const t of v1.tools as { name: string }[]) {
+        expect(sentNew.tools.find((n) => n.name === t.name)).toEqual(t);
+      }
+      expect(sentNew.system).toContain('repo_map');
+      expect(sentNew.system).not.toBe(v1.system);
     });
 
     it('Plan mode refuses changes and the file stays as it was', async () => {
@@ -877,6 +956,16 @@ describe('agent sessions on disk', () => {
     });
     expect(again.get(old.id)!.info(defaults)).toMatchObject(defaults);
     expect(again.get(old.id)!.choice).toBeNull();
+  });
+
+  it('a conversation keeps its tool set across a restart', () => {
+    const dir = tempDir('mx-agent-toolset-');
+    const store = new SessionStore(dir, () => {});
+    const v2 = store.create('manual', undefined, undefined, 2);
+    const v1 = store.create('manual');
+    const again = new SessionStore(dir, () => {});
+    expect(again.get(v2.id)!.toolset).toBe(2);
+    expect(again.get(v1.id)!.toolset).toBe(1);
   });
 });
 

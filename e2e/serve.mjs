@@ -30,6 +30,7 @@ const write = (rel, text) => {
 write('hello.txt', 'hello\n');
 write('conflict.txt', CONFLICT_FILE);
 write('agent.txt', 'one\ntwo\n');
+write('lib/shapes.ts', 'export class Box {\n  area(): number {\n    return 1;\n  }\n}\n');
 
 // The agent's model, scripted: no API key, no network, no cost. A scenario is picked by text in
 // the user's message; its turns are the model's answers, one per request.
@@ -90,6 +91,18 @@ fs.writeFileSync(
         turns: [
           { tools: [{ name: 'run_command', input: { command: 'date' } }] },
           { text: 'Understood, I did not run it.' },
+        ],
+      },
+      {
+        when: 'Where is Box.area',
+        turns: [
+          {
+            tools: [
+              { name: 'find_symbol', input: { name: 'Box.area' } },
+              { name: 'read_symbol', input: { path: 'lib/shapes.ts', name: 'Box.area' } },
+            ],
+          },
+          { text: 'Box.area is in lib/shapes.ts and returns 1.' },
         ],
       },
       { when: 'Take your time', turns: [{ text: 'Thinking hard', delayMs: 20000 }] },

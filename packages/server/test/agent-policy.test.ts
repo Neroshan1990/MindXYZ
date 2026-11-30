@@ -110,6 +110,19 @@ describe('rules', () => {
     expect(ruleMatches('*(build/**)', 'write_file', { path: 'build/x' }, 'block')).toBe(true);
     expect(ruleMatches('*', 'git_status', {}, 'allow')).toBe(true);
   });
+
+  it('read_file rules also cover the code tools that show file contents', () => {
+    const r: AgentRule[] = [{ action: 'deny', pattern: 'read_file(secrets/**)' }];
+    for (const name of ['read_symbol', 'outline']) {
+      const d = decide('auto', r, tool(name, 'read'), { path: 'secrets/keys.ts', name: 'KEY' });
+      expect(d.action, name).toBe('deny');
+      expect(decide('auto', r, tool(name, 'read'), { path: 'src/a.ts' }).action).toBe('allow');
+    }
+    // Not other tools: find_symbol shows names and lines, not contents.
+    expect(ruleMatches('read_file(secrets/**)', 'find_symbol', { path: 'secrets' }, 'block')).toBe(
+      false,
+    );
+  });
 });
 
 describe('globs and paths', () => {

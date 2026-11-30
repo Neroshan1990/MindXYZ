@@ -26,6 +26,19 @@ Communication:
 - Before your first tool call, say in one sentence what you are going to do.
 - When you finish, say plainly what you changed (files, commands run) and anything the user needs to do or check. Keep it short.`;
 
+const EDIT_LINE =
+  '- Read a file before you change it. Prefer edit_file for changes to part of a file; use write_file to create files or to replace a whole file with the etag from read_file.';
+
+/**
+ * Tool set 2 (toolsets.ts) adds the code tools and one line about them. SYSTEM_PROMPT stays as it
+ * was for conversations started before.
+ */
+export const SYSTEM_PROMPT_V2 = SYSTEM_PROMPT.replace(
+  EDIT_LINE,
+  `${EDIT_LINE}\n- To find your way around code, start with repo_map, outline and find_symbol, and read single definitions with read_symbol rather than whole files. Use search_text for other uses of a name.`,
+);
+if (SYSTEM_PROMPT_V2 === SYSTEM_PROMPT) throw new Error('SYSTEM_PROMPT_V2: anchor line not found');
+
 const MODE_TEXT: Record<AgentMode, string> = {
   plan:
     'Plan mode: you may read, list and search only. File changes, commands and IDE actions are ' +

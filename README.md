@@ -193,6 +193,7 @@ Claude Desktop and other clients that only start local programs use the bridge, 
 | Scope        | Tools                                                                                                                          |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------ |
 | Read         | `list_files`, `read_file` (numbered lines, pages, etag), `find_files`, `search_text`, `git_status`, `git_diff`                 |
+| Read (code)  | `repo_map`, `outline`, `find_symbol`, `read_symbol`: see _Code index_ below                                                    |
 | Edit         | `write_file` (replacing needs the etag from `read_file`), `edit_file` (exact, unique match), `create_folder`, `move`, `delete` |
 | Run commands | `run_command`: a shell command in a visible, stoppable terminal; returns exit code and output                                  |
 | Show in IDE  | `open_in_editor`: opens a file at a line in your MindXYZ tabs                                                                  |
@@ -203,15 +204,26 @@ Claude Desktop and other clients that only start local programs use the bridge, 
 - **"Run commands" equals shell access** as the terminal user. Give it only to clients you would give a terminal.
 - **Not yet supported:** OAuth, which claude.ai custom connectors need, is a later phase.
 
+### Code index
+
+The code tools let a client find its way around code without reading whole files. The workspace host parses source files with the same parsers as the editor (TypeScript, JavaScript, Python, Go, Rust, Java, C/C++, and Markdown headings) and keeps each file's outline in memory. Files are only parsed, never run, so these are read tools, safe in Plan mode and for read-only tokens.
+
+- `repo_map(path?)`: each source file under a folder with its top-level definitions and their members. A start in an unfamiliar folder; it stops at about 12,000 characters (`maxChars`), so ask for a subfolder to see more.
+- `outline(path)`: one file's classes, functions, methods, types and fields with their line ranges.
+- `find_symbol(name)`: where a name is defined, exact names first; `Class.method` looks inside one class. Definitions only; `search_text` finds other uses.
+- `read_symbol(path, name)`: one definition's source with line numbers and the file's etag, instead of the whole file.
+
+The index follows `.gitignore` (inside git repositories), leaves out files over 1 MB and minified files, and re-parses a file only when its size or time changes; a new file shows up within about 10 seconds. A query on a very large workspace stops after 20 seconds and says so; the next one carries on from where it got to. A rule written for `read_file`, such as `deny read_file(secrets/**)`, also covers `outline` and `read_symbol`.
+
 ## The agent
 
-The **Agent** panel (✦ in the activity bar, or _Agent_ in the phone's bottom bar) is Claude (or Gemini, or a model behind an OpenAI-compatible server) working in your workspace. It runs on the server, with the same 13 tools as MCP clients, and keeps going if you close the browser. Your API key is never sent to the browser.
+The **Agent** panel (✦ in the activity bar, or _Agent_ in the phone's bottom bar) is Claude (or Gemini, or a model behind an OpenAI-compatible server) working in your workspace. It runs on the server, with the same tools as MCP clients (including the code index), and keeps going if you close the browser. Your API key is never sent to the browser.
 
 1. **Setup:** add `ANTHROPIC_API_KEY` in Settings → API keys. Limits, rules and the default model and effort are in Settings → Agent. The defaults are Claude Opus 5.5, `medium` effort and Manual mode.
 2. **Use:** write a message and send it (Ctrl+Enter). You see its progress notes, each tool call and the reply as they arrive. **Stop** ends the run at any point, a command it started included.
    - **Model and effort** are chosen per conversation, above the message box: Opus 5.5 ($4 / $20 per million input / output tokens) or Sonnet 5.5 ($2 / $10), and effort from Low to Max. A new conversation starts with the Settings default. A change applies from the next message and is locked while the agent works. Switching in the middle of a conversation is allowed, but the prompt cache starts over, so that message costs more. Going from Opus to Sonnet also leaves Opus's earlier reasoning out of Sonnet's replies; the conversation itself is kept.
    - **Other providers:** Settings → Agent → _Other providers_ adds models from **Google Gemini** (key `GEMINI_API_KEY`; Gemini 4 Hydrogen and Gemini 3.8 Flash are listed, with list prices as of 2026-11-30) and from any server that speaks OpenAI's Chat Completions: **OpenAI** (`OPENAI_API_KEY`), or **Ollama** and **LM Studio** on your own machine (no key; presets for their addresses; _Load models_ fills in what the server has). Each model has its prices per million tokens, for the estimates and limits, and its context window. They appear in the model picker grouped by provider; one without its key is marked _needs key_. What you share with the agent (files it reads, command output) goes to the provider you pick. Differences from Claude: no summarizing of long conversations (the whole conversation is sent each time), and effort maps to Gemini's thinking level or, if you tick _Send effort_, OpenAI's `reasoning_effort`. Switching provider mid-conversation is allowed: the new model gets the messages and tool results, not the earlier model's reasoning. With Docker, a model server on the same computer is at `http://host.docker.internal:11434/v1` (Ollama) or `:1234/v1` (LM Studio).
-   - **Conversations:** pick one next to the panel's title, start one with **New**, and rename or delete it from **⋯**.
+   - **Conversations:** pick one next to the panel's title, start one with **New**, and rename or delete it from **⋯**. A conversation keeps the tools and instructions it started with, because changing them part-way would void the prompt cache and the model's earlier reasoning; one started before the code index came keeps the original 13 tools, so start a new one to use it.
    - **On a phone** the buttons are finger-sized, and while the keyboard is open the model, effort and mode pickers step aside so the message box and Send keep their room.
 3. **Replies** are formatted: headings, lists, tables, and code blocks in the editor's colors with a **Copy** button (**Copy reply** copies the whole reply as Markdown). A file path in a reply, like `src/app.ts:42`, opens that file at that line. Web links open in a new tab; other kinds of links are shown as text, and images in replies are never loaded, so text the agent read can't make your browser contact another site on its own.
 

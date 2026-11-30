@@ -324,6 +324,22 @@ test('the agent answers from the workspace, with its progress and tool calls', a
   await expect(row.locator('.agent-result')).toContainText('2\ttwo');
 });
 
+test('the agent finds and reads a definition with the code tools', async ({ page }) => {
+  await login(page);
+  await openAgent(page);
+  await ask(page, 'Where is Box.area defined?');
+  await expect(transcript(page)).toContainText('Box.area is in lib/shapes.ts and returns 1.');
+  const find = toolRow(page, 'Find definition');
+  await expect(find).toContainText('Box.area');
+  await expect(find.locator('.agent-tool-status')).toHaveText('Done');
+  await find.getByRole('button', { name: 'Show result' }).click();
+  await expect(find.locator('.agent-result')).toContainText('lib/shapes.ts:2-4  method Box.area');
+  const read = toolRow(page, 'Read definition');
+  await expect(read).toContainText('lib/shapes.ts');
+  await read.getByRole('button', { name: 'Show result' }).click();
+  await expect(read.locator('.agent-result')).toContainText('3\t    return 1;');
+});
+
 test('an agent edit waits for approval, and Undo puts the file back', async ({ page }) => {
   await login(page);
   await openAgent(page);
