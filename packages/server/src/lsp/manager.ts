@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { stat } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
@@ -8,6 +8,7 @@ import {
   lspPath,
   lspUri,
   type CodeIntelLanguage,
+  type LspServerId,
   type LspAttachment,
   type LspMode,
   type LspNoneReason,
@@ -71,7 +72,7 @@ interface Server {
   docs: Map<string, ServerDoc>;
   conns: Map<LspConn, ConnState>;
   /** Host request id -> who asked. */
-  forwarded: Map<string, { conn: LspConn; clientId: JsonRpcId }>;
+  forwarded: Map<string, { conn: LspConn; clientId: JsonRpcId; method: string }>;
   lastUsed: number;
   /** Times of recent crashes, for giving up after 3 in 5 minutes. */
   crashes: number[];
@@ -134,6 +135,26 @@ const CLIENT_CAPABILITIES = {
     implementation: {},
     typeDefinition: {},
     references: {},
+    codeAction: {
+      codeActionLiteralSupport: {
+        codeActionKind: {
+          valueSet: [
+            '',
+            'quickfix',
+            'refactor',
+            'refactor.extract',
+            'refactor.inline',
+            'refactor.rewrite',
+            'source',
+            'source.organizeImports',
+            'source.fixAll',
+          ],
+        },
+      },
+      isPreferredSupport: true,
+      resolveSupport: { properties: ['edit'] },
+      dataSupport: true,
+    },
     publishDiagnostics: { versionSupport: true, relatedInformation: true },
   },
   workspace: { configuration: true, workspaceFolders: true },
@@ -141,13 +162,17 @@ const CLIENT_CAPABILITIES = {
 };
 
 const CRASH_WINDOW_MS = 5 * 60_000;
+/** References answered at most (with their line's text). */
+const MAX_REFERENCES = 1000;
+/** Files read for a reference's line text are at most this big. */
+const MAX_LINE_TEXT_FILE = 2_000_000;
 const MAX_CRASHES = 3;
 
 export interface LspManagerOptions {
   guard: PathGuard;
   runtime: CodeIntelRuntime;
-  /** Server programs per language (tests use a fake server). */
-  specs?: Partial<Record<CodeIntelLanguage, ServerSpec>>;
+  /** Server programs (tests use a fake server). */
+  specs?: Partial<Record<LspServerId, ServerSpec>>;
   log?: (msg: string) => void;
   /** How often memory and idle time are checked. */
   tickMs?: number;
@@ -173,7 +198,7 @@ const errorText = (err: unknown) => (err instanceof Error ? err.message : String
 export class LspManager {
   private readonly servers = new Map<string, Server>();
   private readonly statusListeners = new Set<(servers: LspServerInfo[]) => void>();
-  private readonly specs: Partial<Record<CodeIntelLanguage, ServerSpec>>;
+  private readonly specs: Partial<Record<LspServerId, ServerSpec>>;
   private readonly tick: NodeJS.Timeout;
   private nextConn = 1;
   private nextHostId = 1;
@@ -207,6 +232,8 @@ export class LspManager {
   status(): LspServerInfo[] {
     return [...this.servers.values()].map((s) => ({
       key: s.key,
+      server: s.spec.id,
+      label: s.spec.label,
       language: s.language,
       project: s.project,
       mode: s.mode,
@@ -227,7 +254,7 @@ export class LspManager {
     if (!type) return none('unsupported');
     if (v.engine !== 'servers') return none('off');
     if (!v.languages.includes(type.language)) return none('language');
-    const spec = this.specs[type.language];
+    const spec = this.specs[type.server];
     if (!spec) return none('unsupported');
 
     const { guard } = this.opts;
@@ -241,7 +268,7 @@ export class LspManager {
     const root = path.join(guard.root, project);
     if (!spec.command({ root, mode, memoryCapMb: v.memoryCapMb })) return none('missing');
 
-    const key = `${type.language}:${project}`;
+    const key = `${type.server}:${project}`;
     if (!this.servers.has(key)) {
       this.servers.set(key, {
         key,
@@ -270,11 +297,12 @@ export class LspManager {
     return {
       attachment: {
         key,
+        server: type.server,
         language: type.language,
         languageId: type.languageId,
         project,
         mode: server.mode,
-        canTrust: v.codeExecution,
+        canTrust: v.codeExecution && spec.runsProjectCode,
       },
       reason: null,
     };
@@ -448,7 +476,7 @@ export class LspManager {
     if (rel !== null) this.makeSource(server, conn, rel);
 
     const hostId = `h${this.nextHostId++}`;
-    server.forwarded.set(hostId, { conn, clientId: id });
+    server.forwarded.set(hostId, { conn, clientId: id, method });
     cs.requests.set(id, hostId);
     this.ensureRunning(server).then(
       () => {
@@ -600,10 +628,16 @@ export class LspManager {
       if (!f) return;
       server.forwarded.delete(String(msg.id));
       server.conns.get(f.conn)?.requests.delete(f.clientId);
-      this.send(f.conn, server.key, {
-        id: f.clientId,
-        ...(msg.error ? { error: msg.error } : { result: this.toClient(msg.result) }),
-      });
+      if (msg.error) return this.send(f.conn, server.key, { id: f.clientId, error: msg.error });
+      const result = this.toClient(msg.result);
+      if (f.method === 'textDocument/references' && Array.isArray(result)) {
+        // The editor lists references with their line; files it has not opened are read here.
+        void this.withLineText(server, result).then((withText) =>
+          this.send(f.conn, server.key, { id: f.clientId, result: withText }),
+        );
+        return;
+      }
+      this.send(f.conn, server.key, { id: f.clientId, result });
       return;
     }
     if (isRequest(msg)) {
@@ -622,6 +656,43 @@ export class LspManager {
       server.detail = detail;
       this.emitStatus();
     }
+  }
+
+  /** Adds lineText (the line each location starts on) to reference locations. */
+  private async withLineText(server: Server, locations: unknown[]): Promise<unknown[]> {
+    const texts = new Map<string, Promise<string[] | null>>();
+    const linesOf = (rel: string) => {
+      let p = texts.get(rel);
+      if (!p) {
+        const held = server.docs.get(rel)?.server?.text;
+        p =
+          held !== undefined
+            ? Promise.resolve(held.split('\n'))
+            : stat(path.join(this.opts.guard.root, rel))
+                .then((st) =>
+                  st.size > MAX_LINE_TEXT_FILE
+                    ? null
+                    : readFile(path.join(this.opts.guard.root, rel), 'utf8').then((s) =>
+                        s.split('\n'),
+                      ),
+                )
+                .catch(() => null);
+        texts.set(rel, p);
+      }
+      return p;
+    };
+    const capped = locations.slice(0, MAX_REFERENCES);
+    return Promise.all(
+      capped.map(async (loc) => {
+        const l = loc as { uri?: string; range?: { start?: { line?: number } } };
+        const rel = typeof l.uri === 'string' ? lspPath(l.uri) : null;
+        const line = l.range?.start?.line;
+        if (rel === null || typeof line !== 'number') return loc;
+        const lines = await linesOf(rel);
+        const text = lines?.[line]?.replace(/\r$/, '');
+        return text === undefined ? loc : { ...l, lineText: text.slice(0, 400) };
+      }),
+    );
   }
 
   /** Requests the server makes of its client, answered by the host. */
@@ -739,6 +810,8 @@ export class LspManager {
       if (server.proc !== proc) throw new Error('Stopped while starting');
       server.capabilities = init?.capabilities ?? {};
       proc.notify('initialized', {});
+      for (const n of server.spec.afterInitialize ?? []) proc.notify(n.method, n.params);
+      if (server.spec.startedDetail) server.detail = server.spec.startedDetail(ctx);
       server.state = 'ready';
       server.lastUsed = this.now();
       for (const doc of server.docs.values()) {

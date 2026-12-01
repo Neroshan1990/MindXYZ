@@ -120,6 +120,16 @@ async function handle(msg) {
         ],
       });
       return;
+    case 'textDocument/references':
+      send({
+        id: msg.id,
+        result: [
+          { uri: p.textDocument.uri, range: zero },
+          { uri: `${init.rootUri}/src/b.ts`, range: zero },
+          { uri: 'file:///outside/lib.d.ts', range: zero },
+        ],
+      });
+      return;
     case 'shutdown':
       send({ id: msg.id, result: null });
       return;

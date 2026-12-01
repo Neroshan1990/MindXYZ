@@ -230,6 +230,9 @@ function applyReveal(loc: Location) {
   if (!isMobile()) view.focus(); // on phones focusing would pop up the keyboard
 }
 
+/** The shared editor view (null before the editor pane mounts). */
+export const editorView = () => view;
+
 /** Open a file and select a range in it (search results, go to line). */
 export async function openAt(path: string, loc: Location) {
   pendingReveal.set(path, loc);

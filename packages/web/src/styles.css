@@ -711,6 +711,23 @@ h2 {
   }
 }
 
+/* Find references, in the search view. */
+.search-refs-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  font-size: 13px;
+  border-bottom: 1px solid var(--border);
+}
+.search-refs-head span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .editor-body {
   position: relative;
   flex: 1;

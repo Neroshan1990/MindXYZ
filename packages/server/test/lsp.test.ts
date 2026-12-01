@@ -17,8 +17,10 @@ import { connectWs, startServer, tempDir, type TestServer, type WsClient } from 
 const FAKE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'fake-lsp.mjs');
 
 const fakeSpec: ServerSpec = {
+  id: 'typescript',
   language: 'typescript',
   label: 'Fake',
+  runsProjectCode: true,
   command: () => ({ command: process.execPath, args: [FAKE] }),
   initializationOptions: (ctx) => ({ mode: ctx.mode, cap: ctx.memoryCapMb }),
   configuration: (section, ctx) => ({ section, mode: ctx.mode }),
@@ -183,6 +185,7 @@ for (const split of [false, true]) {
       const a = await LspTab.attach(ws, 'proj/src/a.ts');
       expect(a.attachment).toEqual({
         key: 'typescript:proj',
+        server: 'typescript',
         language: 'typescript',
         languageId: 'typescript',
         project: 'proj',
@@ -248,6 +251,17 @@ for (const split of [false, true]) {
         position: { line: 0, character: 0 },
       });
       expect(def.result).toEqual([{ uri: lspUri('proj/target.ts'), range: expect.any(Object) }]);
+
+      // References come with their line: from the copy the server holds, or from disk.
+      const refs = await tab.request('textDocument/references', {
+        textDocument: { uri: lspUri('proj/src/a.ts') },
+        position: { line: 0, character: 0 },
+        context: { includeDeclaration: true },
+      });
+      expect(refs.result).toEqual([
+        { uri: lspUri('proj/src/a.ts'), range: expect.any(Object), lineText: 'two ERROR here' },
+        { uri: lspUri('proj/src/b.ts'), range: expect.any(Object), lineText: 'disk b' },
+      ]);
       ws.close();
     });
 

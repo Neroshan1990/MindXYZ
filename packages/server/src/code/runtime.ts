@@ -10,6 +10,7 @@ import {
   type CodeMachineResponse,
 } from '@mindxyz/shared';
 import { HttpError } from '../http';
+import { SERVER_SPECS } from '../lsp/servers';
 import { readJsonFile, writeJsonFile } from '../stateFile';
 
 export const CODE_INTEL_OFF =
@@ -128,8 +129,17 @@ export async function detectMachine(root: string): Promise<CodeMachineResponse> 
     ...(process.env.PATH ?? '').split(path.delimiter).filter((d) => path.isAbsolute(d)),
     path.join(root, 'node_modules', '.bin'),
   ];
+  // Servers installed with MindXYZ first, then programs on PATH or in node_modules/.bin.
   const found = await Promise.all(
-    CODE_INTEL_LANGUAGES.map((l) => findProgram(CODE_INTEL_SERVERS[l], dirs)),
+    CODE_INTEL_LANGUAGES.map(async (l) => {
+      for (const spec of Object.values(SERVER_SPECS)) {
+        if (spec.language !== l) continue;
+        const cmd = spec.command({ root, mode: 'safe', memoryCapMb: 0 });
+        if (cmd)
+          return cmd.command === process.execPath ? (cmd.args[0] ?? cmd.command) : cmd.command;
+      }
+      return findProgram(CODE_INTEL_SERVERS[l], dirs);
+    }),
   );
   const servers = Object.fromEntries(
     CODE_INTEL_LANGUAGES.map((l, i) => [l, found[i] ?? null]),

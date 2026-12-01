@@ -4,7 +4,7 @@ import type { TextMatch, TextSearchResponse } from '@mindxyz/shared';
 import { isAbort } from '../api/client';
 import { api } from '../api/endpoints';
 import { openAt } from '../editor/session';
-import { baseName, errorMessage, parentOf } from '../store';
+import { baseName, errorMessage, parentOf, setState } from '../store';
 import { ChevronIcon, FileIcon } from '../ui/icons';
 import { excerpt } from './excerpt';
 
@@ -17,6 +17,8 @@ interface SearchState {
   showGlob: boolean;
   /** Bumped to focus the input (Ctrl+Shift+F). */
   focusSeq: number;
+  /** A language server's references (Find references), shown instead of the search results. */
+  references: { title: string; data: TextSearchResponse } | null;
 }
 
 /** Kept in a store so the query survives switching views. */
@@ -28,7 +30,15 @@ export const useSearch = create<SearchState>()(() => ({
   glob: '',
   showGlob: false,
   focusSeq: 0,
+  references: null,
 }));
+
+/** Show a symbol's references in the search view (desktop sidebar or the phone's Search view). */
+export function showReferences(references: { title: string; data: TextSearchResponse }) {
+  useSearch.setState({ references });
+  if (matchMedia('(max-width: 767.98px)').matches) setState({ mobileView: 'search' });
+  else setState({ sidebarView: 'search' });
+}
 
 export const focusSearch = () => useSearch.setState((s) => ({ focusSeq: s.focusSeq + 1 }));
 
@@ -96,6 +106,8 @@ export function SearchPanel() {
 
   const toggle = (key: 'regex' | 'caseSensitive' | 'word' | 'showGlob') =>
     useSearch.setState((st) => ({ [key]: !st[key] }));
+  // Find references replaces the results until it is closed (or a new search is typed).
+  const shown: Result = s.references ? { state: 'done', data: s.references.data } : result;
 
   return (
     <div className="search-panel">
@@ -110,7 +122,7 @@ export function SearchPanel() {
             autoCapitalize="off"
             autoCorrect="off"
             spellCheck={false}
-            onChange={(e) => useSearch.setState({ query: e.target.value })}
+            onChange={(e) => useSearch.setState({ query: e.target.value, references: null })}
           />
           <div className="search-toggles">
             <button
@@ -161,22 +173,36 @@ export function SearchPanel() {
       </div>
 
       <div className="search-results">
-        {result.state === 'loading' && <div className="search-status">Searching…</div>}
-        {result.state === 'error' && <div className="search-status error">{result.message}</div>}
-        {result.state === 'idle' && (
+        {s.references && (
+          <div className="search-refs-head">
+            <span>
+              References to <code>{s.references.title}</code>
+            </span>
+            <button
+              className="btn small"
+              aria-label="Close references"
+              onClick={() => useSearch.setState({ references: null })}
+            >
+              Close
+            </button>
+          </div>
+        )}
+        {shown.state === 'loading' && <div className="search-status">Searching…</div>}
+        {shown.state === 'error' && <div className="search-status error">{shown.message}</div>}
+        {shown.state === 'idle' && (
           <div className="search-status">
             Searches file contents with ripgrep. Files ignored by .gitignore are skipped.
           </div>
         )}
-        {result.state === 'done' && (
+        {shown.state === 'done' && (
           <>
             <div className="search-status">
-              {result.data.matchCount === 0
+              {shown.data.matchCount === 0
                 ? 'No results.'
-                : `${result.data.matchCount} matching line${result.data.matchCount === 1 ? '' : 's'} in ${result.data.files.length} file${result.data.files.length === 1 ? '' : 's'}`}
-              {result.data.truncated && ' (stopped early; narrow the search)'}
+                : `${shown.data.matchCount} ${s.references ? 'reference' : 'matching line'}${shown.data.matchCount === 1 ? '' : 's'} in ${shown.data.files.length} file${shown.data.files.length === 1 ? '' : 's'}`}
+              {shown.data.truncated && ' (stopped early; narrow the search)'}
             </div>
-            {result.data.files.map((f) => {
+            {shown.data.files.map((f) => {
               const open = !collapsed[f.path];
               return (
                 <div key={f.path} className="search-file">

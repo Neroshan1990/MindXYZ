@@ -3,3 +3,5 @@ packages:
 allowBuilds:
   esbuild: true
   node-pty: true
+  # Pulled in by vscode-langservers-extracted; its install script only prints a message.
+  core-js: false

@@ -330,6 +330,119 @@ test('TypeScript in the editor: errors, hover, go to definition, and trusting th
   }
 });
 
+test('code actions: references, rename across files into tabs, a quick fix, format', async ({
+  page,
+}) => {
+  await login(page);
+  await treeItem(page, 'code').click();
+  await openFromExplorer(page, 'use.ts');
+  const chip = page.locator('.lsp-chip');
+  await expect(chip).toHaveText('TypeScript: ready', { timeout: 30_000 });
+  const content = page.locator('.cm-host .cm-content');
+  const crumbs = page.locator('.editor-pane .crumbs');
+
+  // Find references (Shift+F12): listed in the search view, with their lines.
+  await content.getByText('area', { exact: true }).last().click();
+  await page.keyboard.press('Shift+F12');
+  const results = page.locator('.search-results');
+  await expect(results.locator('.search-refs-head')).toContainText('References to area');
+  await expect(results.locator('.search-status')).toHaveText('3 references in 2 files');
+  // Line number, then the line: the definition in shapes.ts, the import and the call in use.ts.
+  await expect(results.locator('.search-line')).toHaveText([
+    /^1export function area\(w: number/,
+    /^1import \{ area \} from '\.\/shapes';/,
+    /^3export const room = area\(3, 4\);/,
+  ]);
+  await results.locator('.search-line').first().click();
+  await expect(crumbs).toHaveText('code/shapes.ts');
+  await results.getByRole('button', { name: 'Close references' }).click();
+  await expect(results.locator('.search-refs-head')).toHaveCount(0);
+
+  // Rename (F2) in shapes.ts: use.ts is not open, so it opens in a tab with the change unsaved.
+  await page.getByRole('button', { name: 'Close use.ts' }).click();
+  await content.getByText('area', { exact: true }).first().click();
+  await page.keyboard.press('F2');
+  const dialog = page.getByRole('dialog', { name: 'Rename area' });
+  await dialog.getByRole('textbox').fill('surface');
+  await dialog.getByRole('button', { name: 'Rename' }).click();
+  await expect(
+    page.locator('.toast', { hasText: 'Renamed area to surface in 2 files.' }),
+  ).toContainText('Not saved yet: review the tabs and save them.');
+  await expect(content).toContainText('export function surface(');
+  await expect(page.getByRole('tab', { name: /use\.ts/ })).toHaveClass(/dirty/);
+  expect(readWorkspace('code/use.ts')).toContain('area(3, 4)');
+  await page.getByRole('tab', { name: /use\.ts/ }).click();
+  await expect(content).toContainText("import { surface } from './shapes';");
+  await expect(content).toContainText('export const room = surface(3, 4);');
+
+  // A quick fix (Ctrl+.) from the Code actions menu: add the missing import.
+  await page
+    .getByRole('navigation', { name: 'Views' })
+    .getByRole('button', { name: 'Explorer' })
+    .click();
+  await treeItem(page, 'extra.ts').click();
+  await expect(crumbs).toHaveText('code/extra.ts');
+  await expect(page.locator('.cm-lintRange-error')).toHaveText('room', { timeout: 15_000 });
+  await content.getByText('room', { exact: true }).click();
+  await page.getByRole('button', { name: 'Code actions' }).click();
+  await page.getByRole('menuitem', { name: /Quick fix/ }).click();
+  await page.getByRole('menuitem', { name: /Add import from "\.\/use"/ }).click();
+  await expect(content).toContainText('import { room } from "./use";');
+  await expect(page.locator('.cm-lintRange-error')).toHaveCount(0, { timeout: 15_000 });
+
+  // Format document from the same menu.
+  await content.click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type('\nexport const   messy={a:1}');
+  await page.getByRole('button', { name: 'Code actions' }).click();
+  await page.getByRole('menuitem', { name: /Format document/ }).click();
+  await expect(content).toContainText('export const messy = { a: 1 }');
+  // Nothing was saved along the way.
+  expect(readWorkspace('code/extra.ts')).toBe('export const size = room * 2;\n');
+});
+
+test('Python files get errors and hover from Pyright', async ({ page }) => {
+  await login(page);
+  await treeItem(page, 'py').click();
+  await openFromExplorer(page, 'app.py');
+  await expect(page.locator('.lsp-chip')).toHaveText('Python: ready', { timeout: 30_000 });
+  await expect(page.locator('.lsp-chip')).toHaveAttribute('title', /Pyright, the system's Python/);
+  await expect(page.locator('.cm-lintRange-error')).toHaveText('"three"', { timeout: 30_000 });
+  // Python's highlighting leaves plain names unwrapped: hover over the start of the line.
+  await page
+    .locator('.cm-host .cm-line')
+    .first()
+    .hover({ position: { x: 12, y: 8 } });
+  await expect(page.locator('.cm-tooltip-hover')).toContainText('count: int', { timeout: 15_000 });
+});
+
+test('phone layout: code actions from the toolbar, references in the Search view @phone', async ({
+  page,
+}) => {
+  await login(page);
+  await treeItem(page, 'ts').tap();
+  await treeItem(page, 'util.ts').tap();
+  await expect(page.locator('.editor-pane .crumbs')).toHaveText('ts/util.ts');
+  const button = page.getByRole('button', { name: 'Code actions' });
+  await expect(button).toBeVisible({ timeout: 30_000 });
+  await page.locator('.cm-host .cm-content').getByText('twice', { exact: true }).tap();
+  await button.tap();
+  const menu = page.getByRole('menu');
+  await expect(menu.getByRole('menuitem')).toHaveText([
+    'Go to definition',
+    'Find references',
+    'Rename symbol',
+    'Quick fix',
+    'Format document',
+  ]);
+  await menu.getByRole('menuitem', { name: 'Find references' }).tap();
+  await expect(page.locator('.search-refs-head')).toContainText('References to twice');
+  await expect(page.locator('.search-line')).toHaveCount(3, { timeout: 15_000 });
+  // Sorted by file: main.ts (the import, the call), then util.ts (the definition).
+  await page.locator('.search-line').first().tap();
+  await expect(page.locator('.editor-pane .crumbs')).toHaveText('ts/main.ts');
+});
+
 test('"Log out other devices" signs out another browser', async ({ page, browser }) => {
   const other = await browser.newPage();
   try {

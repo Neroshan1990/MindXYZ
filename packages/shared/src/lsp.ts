@@ -7,25 +7,91 @@ import { CODE_INTEL_LANGUAGES, CodeIntelValues, type CodeIntelLanguage } from '.
  * language and project between them.
  */
 
-/** File extensions a language server is started for, with the LSP language ID they are sent as. */
-export const LSP_FILE_TYPES: Record<string, { language: CodeIntelLanguage; languageId: string }> = {
-  ts: { language: 'typescript', languageId: 'typescript' },
-  mts: { language: 'typescript', languageId: 'typescript' },
-  cts: { language: 'typescript', languageId: 'typescript' },
-  tsx: { language: 'typescript', languageId: 'typescriptreact' },
-  js: { language: 'typescript', languageId: 'javascript' },
-  mjs: { language: 'typescript', languageId: 'javascript' },
-  cjs: { language: 'typescript', languageId: 'javascript' },
-  jsx: { language: 'typescript', languageId: 'javascriptreact' },
+/** The language server programs. Several can belong to one Settings language ("web files"). */
+export const LSP_SERVERS = [
+  'typescript',
+  'python',
+  'json',
+  'css',
+  'html',
+  'yaml',
+  'dockerfile',
+  'bash',
+] as const;
+export type LspServerId = (typeof LSP_SERVERS)[number];
+
+/** Each server's Settings language (whose on/off and limits apply to it) and display name. */
+export const LSP_SERVER_INFO: Record<LspServerId, { language: CodeIntelLanguage; label: string }> =
+  {
+    typescript: { language: 'typescript', label: 'TypeScript' },
+    python: { language: 'python', label: 'Python' },
+    json: { language: 'web', label: 'JSON' },
+    css: { language: 'web', label: 'CSS' },
+    html: { language: 'web', label: 'HTML' },
+    yaml: { language: 'web', label: 'YAML' },
+    dockerfile: { language: 'web', label: 'Dockerfile' },
+    bash: { language: 'bash', label: 'Bash' },
+  };
+
+export interface LspFileType {
+  server: LspServerId;
+  language: CodeIntelLanguage;
+  /** The LSP language ID the file is sent as. */
+  languageId: string;
+}
+
+const type = (server: LspServerId, languageId: string): LspFileType => ({
+  server,
+  language: LSP_SERVER_INFO[server].language,
+  languageId,
+});
+
+/** File extensions a language server is started for. */
+export const LSP_FILE_TYPES: Record<string, LspFileType> = {
+  ts: type('typescript', 'typescript'),
+  mts: type('typescript', 'typescript'),
+  cts: type('typescript', 'typescript'),
+  tsx: type('typescript', 'typescriptreact'),
+  js: type('typescript', 'javascript'),
+  mjs: type('typescript', 'javascript'),
+  cjs: type('typescript', 'javascript'),
+  jsx: type('typescript', 'javascriptreact'),
+  py: type('python', 'python'),
+  pyi: type('python', 'python'),
+  json: type('json', 'json'),
+  jsonc: type('json', 'jsonc'),
+  css: type('css', 'css'),
+  scss: type('css', 'scss'),
+  less: type('css', 'less'),
+  html: type('html', 'html'),
+  htm: type('html', 'html'),
+  yaml: type('yaml', 'yaml'),
+  yml: type('yaml', 'yaml'),
+  dockerfile: type('dockerfile', 'dockerfile'),
+  sh: type('bash', 'shellscript'),
+  bash: type('bash', 'shellscript'),
+};
+
+/** Files known by name rather than extension. */
+const LSP_FILE_NAMES: Record<string, LspFileType> = {
+  dockerfile: type('dockerfile', 'dockerfile'),
+  containerfile: type('dockerfile', 'dockerfile'),
+  '.bashrc': type('bash', 'shellscript'),
+  '.bash_profile': type('bash', 'shellscript'),
+  '.profile': type('bash', 'shellscript'),
 };
 
 /** The language server file type of a path, or null when none serves it. */
-export function lspFileType(path: string) {
-  const name = path.slice(path.lastIndexOf('/') + 1);
+export function lspFileType(path: string): LspFileType | null {
+  const name = path.slice(path.lastIndexOf('/') + 1).toLowerCase();
+  const byName = LSP_FILE_NAMES[name];
+  if (byName) return byName;
+  // Dockerfile.dev, Dockerfile.prod
+  if (name.startsWith('dockerfile.')) return LSP_FILE_NAMES.dockerfile!;
   const dot = name.lastIndexOf('.');
   if (dot <= 0) return null;
   // .d.ts and friends are TypeScript too; the last extension decides.
-  return LSP_FILE_TYPES[name.slice(dot + 1).toLowerCase()] ?? null;
+  return LSP_FILE_TYPES[name.slice(dot + 1)] ?? null;
 }
 
 /** Files above this are not sent to a language server (a didOpen must fit in one /ws message). */
@@ -62,21 +128,29 @@ export type LspNoneReason = (typeof LSP_NONE_REASONS)[number];
 
 const Language = z.enum(CODE_INTEL_LANGUAGES);
 
+const Server = z.enum(LSP_SERVERS);
+
 export const LspAttachment = z.object({
-  /** The server: `<language>:<project>`. */
+  /** The server: `<server>:<project>`. */
   key: z.string(),
+  server: Server,
   language: Language,
   languageId: z.string(),
   /** Workspace-relative project folder ('' for the workspace root). */
   project: z.string(),
   mode: z.enum(LSP_MODES),
-  /** Code execution is on in Settings, so the project can be trusted. */
+  /**
+   * Trusting the project would change something: code execution is on in Settings and this
+   * server can run project code (TypeScript, Python).
+   */
   canTrust: z.boolean(),
 });
 export type LspAttachment = z.infer<typeof LspAttachment>;
 
 export const LspServerInfo = z.object({
   key: z.string(),
+  server: Server,
+  label: z.string(),
   language: Language,
   project: z.string(),
   mode: z.enum(LSP_MODES),

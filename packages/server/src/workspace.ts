@@ -8,7 +8,7 @@ import {
   type GitDiffResponse,
   type GitFileResponse,
   type GitStatusResponse,
-  type CodeIntelLanguage,
+  type LspServerId,
   type TasksResponse,
 } from '@mindxyz/shared';
 import { LspManager } from './lsp/manager';
@@ -40,8 +40,8 @@ export const registerWebsocket = (app: FastifyInstance) =>
 export interface WorkspaceOptions {
   /** How often idle terminals are cleaned up. */
   sweepIntervalMs?: number;
-  /** Language server programs per language (tests use a fake server). */
-  lspSpecs?: Partial<Record<CodeIntelLanguage, ServerSpec>>;
+  /** Language server programs (tests use a fake server). */
+  lspSpecs?: Partial<Record<LspServerId, ServerSpec>>;
 }
 
 /**

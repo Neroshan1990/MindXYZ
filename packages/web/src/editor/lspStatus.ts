@@ -33,7 +33,7 @@ onServerMessage((msg) => {
 /** What the toolbar says about a file's language server. */
 export function serverLabel(server: LspServerInfo | undefined): string | null {
   if (!server) return null;
-  const name = server.language === 'typescript' ? 'TypeScript' : server.language;
+  const name = server.label;
   switch (server.state) {
     case 'starting':
       return `${name}: starting…`;

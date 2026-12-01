@@ -166,6 +166,7 @@ function TabBar({ tabs, activePath }: { tabs: Tab[]; activePath: string | null }
 function Toolbar({ tab }: { tab: Tab }) {
   const wrap = useStore((s) => s.wrap);
   const ready = tab.status === 'ready';
+  const hasServer = useLsp((s) => !!s.attached[tab.path]);
   return (
     <div className="toolbar">
       <span className="crumbs" title={tab.path}>
@@ -214,6 +215,18 @@ function Toolbar({ tab }: { tab: Tab }) {
         >
           ±
         </button>
+        {hasServer && ready && (
+          <button
+            title="Code actions: definition, references, rename, quick fix, format"
+            aria-label="Code actions"
+            onClick={(e) => {
+              const r = e.currentTarget.getBoundingClientRect();
+              void import('./lsp').then((m) => m.openCodeMenu(r.left, r.bottom + 4));
+            }}
+          >
+            ƒ
+          </button>
+        )}
         <button
           className="save"
           disabled={!ready || tab.saving || (!tab.dirty && !tab.conflict)}
@@ -323,7 +336,8 @@ function TrustBanner({ path }: { path: string }) {
     <div className="banner info" role="status" aria-label="Project trust">
       <span>
         Safe mode for <b>{name}</b>: its language server does not run the project&apos;s own code
-        (its TypeScript version, plugins or build scripts). Trust it only if you trust its code.
+        (its own TypeScript and plugins, or its Python environment). Trust it only if you trust its
+        code.
       </span>
       <button className="btn" disabled={busy} onClick={() => void trust()}>
         Trust project

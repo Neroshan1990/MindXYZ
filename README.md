@@ -235,12 +235,28 @@ Editing any value under **Advanced** makes it Custom. Every control says what it
 
 ### Language servers in the editor
 
-With the engine set to language servers (Balanced and up), TypeScript and JavaScript files get errors as you type, hover types and docs, completion, signature help, and **go to definition** (F12 or Ctrl/Cmd+click, opening the other file in its tab). The toolbar shows the server's state (_starting_, _ready_, _paused_ when stopped to save memory); hover over it for the TypeScript version in use and its memory. More languages, references, rename and formatting come next.
+With the engine set to language servers (Balanced and up), files get errors as you type, hover docs, completion and signature help from a language server, for the languages selected in Settings:
+
+| Settings language | Files                                          | Server (installed with MindXYZ)                        |
+| ----------------- | ---------------------------------------------- | ------------------------------------------------------ |
+| TypeScript/JS     | .ts .tsx .js .jsx .mts .cts .mjs .cjs          | typescript-language-server with TypeScript 6           |
+| Python            | .py .pyi                                       | Pyright                                                |
+| Web files         | .json .css .scss .less .html .yaml, Dockerfile | VS Code's JSON, CSS and HTML servers, YAML, Dockerfile |
+| Bash              | .sh .bash, .bashrc                             | bash-language-server                                   |
+
+The toolbar shows the server's state (_starting_, _ready_, _paused_ when stopped to save memory); hover over it for details (the TypeScript version, which Python) and its memory. The **ƒ** button (Code actions) opens the commands below, which is how you reach them on a phone:
+
+- **Go to definition** (F12, or Ctrl/Cmd+click): opens the other file in its tab.
+- **Find references** (Shift+F12): listed in the Search view, grouped by file with each line; click one to go there. **Close** brings back your search.
+- **Rename symbol** (F2): renamed everywhere the server finds it. Files that are not open are opened in new tabs. **Nothing is saved:** the changed tabs are marked unsaved for you to review and save.
+- **Quick fix** (Ctrl+.): the server's fixes for the problem at the cursor, such as adding a missing import. Fixes that would need the server to run a command are not offered.
+- **Format document** (Shift+Alt+F).
 
 - **Where they run:** in the workspace host, as the terminal user, with the terminals' environment (no secrets). The host is each server's only client: every tab and device shares one server per language and project (the nearest folder with `.git`, else the top-level folder), and the server holds the copy of the file of whichever tab last edited or asked. Locations outside the workspace are left out of answers; servers can't write files (edits reach files only through the editor).
 - **Cost limits from Settings:** a server starts when a file first needs it, stops after the idle time, stops the least recently used one beyond _servers at once_, and is restarted above the memory cap (TypeScript also gets the cap as its heap limit). Servers run at low CPU priority unless set to normal. A crashed server restarts on its own with the files that were open; after 3 crashes in 5 minutes it stays off until the settings change.
-- **Safe mode and trust:** language servers can run a project's code (tsserver loads plugins named in `tsconfig.json` and the project's own TypeScript). By default every project runs in **safe mode**: MindXYZ's own TypeScript (6.x), which loads no project plugins, and no automatic `@types` downloads. With _Let language servers run project code_ on in Settings, a project can be trusted from the banner in its files (**Trust project**); its server then uses the project's own TypeScript and plugins. Trust is kept by the server (`DATA_DIR/code-trust.json`, mode 600, `PUT /api/code/trust`), never by the workspace host, so a terminal cannot grant it. TypeScript 7 projects (a native compiler without `tsserver`) use MindXYZ's TypeScript either way.
-- **Installed with MindXYZ:** `typescript-language-server` and TypeScript come with the server's packages; nothing is downloaded at run time.
+- **Safe mode and trust:** some language servers can run a project's code: tsserver loads plugins named in `tsconfig.json` and the project's own TypeScript, and Pyright runs a Python interpreter to find installed packages. By default every project runs in **safe mode**: MindXYZ's own TypeScript (6.x), which loads no project plugins, no automatic `@types` downloads, and the system's `python3` (Pyright removes the project folder from its import path first). With _Let language servers run project code_ on in Settings, a TypeScript or Python project can be trusted from the banner in its files (**Trust project**); its server then uses the project's own TypeScript and plugins, or its `.venv`/`venv` interpreter. The other servers never run project code, so they have nothing to trust. JSON and YAML schemas named by a URL are not downloaded (the servers ask the host, which refuses), and YAML's schema catalogue is off: opening a file never makes the workspace fetch a web address written in it. Trust is kept by the server (`DATA_DIR/code-trust.json`, mode 600, `PUT /api/code/trust`), never by the workspace host, so a terminal cannot grant it. TypeScript 7 projects (a native compiler without `tsserver`) use MindXYZ's TypeScript either way.
+- **Installed with MindXYZ:** the servers above come with the server's packages (about 45 MB, most of it Pyright); nothing is downloaded at run time. If one is missing, the same program on `PATH` is used.
+- **TypeScript needs a project:** references and rename cover the files TypeScript knows: with a `tsconfig.json` (or `jsconfig.json`), every file it includes; without one, only open files and what they import.
 
 ## The agent
 

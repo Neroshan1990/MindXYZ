@@ -26,7 +26,7 @@ export type CodeIntelLanguage = (typeof CODE_INTEL_LANGUAGES)[number];
 export const CODE_INTEL_LANGUAGE_LABELS: Record<CodeIntelLanguage, string> = {
   typescript: 'TypeScript/JS',
   python: 'Python',
-  web: 'Web files (JSON, CSS, HTML, YAML)',
+  web: 'Web files (JSON, CSS, HTML, YAML, Dockerfile)',
   bash: 'Bash',
   go: 'Go',
   rust: 'Rust',
@@ -53,6 +53,7 @@ export const CODE_INTEL_SERVERS: Record<CodeIntelLanguage, readonly string[]> = 
     'vscode-css-language-server',
     'vscode-html-language-server',
     'yaml-language-server',
+    'docker-langserver',
   ],
   bash: ['bash-language-server'],
   go: ['gopls'],
