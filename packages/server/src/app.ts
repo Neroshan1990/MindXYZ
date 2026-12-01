@@ -17,12 +17,12 @@ import { TokenStore, registerTokenRoutes } from './auth/tokens';
 import type { Config } from './config';
 import { HttpError, errorHandler } from './http';
 import { registerMcpEndpoint } from './mcp/endpoint';
-import { CodeIntelStore, registerCodeIntelRoutes } from './code/settings';
+import { CodeIntelStore, CodeTrustStore, registerCodeIntelRoutes } from './code/settings';
 import { hostGet, hostRequest, registerHostProxy } from './proxy';
 import { SecretStore, registerSecretRoutes } from './secrets';
 import { createToolRegistry } from './tools';
 import { hostWorkspaceClient, inProcessWorkspaceClient } from './tools/workspaceClient';
-import { registerWebsocket, registerWorkspace } from './workspace';
+import { registerWebsocket, registerWorkspace, type WorkspaceOptions } from './workspace';
 import pkg from '../package.json' with { type: 'json' };
 
 export { isSameOrigin } from './http';
@@ -41,6 +41,8 @@ export interface AppOptions {
   loginRateLimit?: number;
   /** The agent's model client; tests pass a fake. Default: the model's own provider. */
   agentProvider?: AgentDeps['provider'];
+  /** Single-process mode: options for the workspace it serves (tests). */
+  workspace?: WorkspaceOptions;
 }
 
 /** The client for a model: Claude, Gemini, or an OpenAI-compatible server. */
@@ -116,17 +118,19 @@ export async function buildApp(config: Config, opts: AppOptions = {}): Promise<F
   registerSecretRoutes(app, secrets, { isolated: socketPath !== null });
   const tokens = new TokenStore(config.dataDir, warn);
   registerTokenRoutes(app, tokens);
-  // Code intelligence settings live here; the workspace applies them (see code/settings.ts).
+  // Code intelligence settings and trusted projects live here; the workspace applies them (see
+  // code/settings.ts).
   registerCodeIntelRoutes(
     app,
     new CodeIntelStore(config.dataDir, warn),
     socketPath
-      ? async (values) =>
-          (await hostRequest(socketPath, 'PUT', '/host/code/settings', values, 5000)).status === 200
-      : async (values) => {
-          app.codeIntel.apply(values);
+      ? async (push) =>
+          (await hostRequest(socketPath, 'PUT', '/host/code/settings', push, 5000)).status === 200
+      : async (push) => {
+          app.codeIntel.apply(push.values, push.trusted);
           return true;
         },
+    new CodeTrustStore(config.dataDir, warn),
   );
 
   // One tool registry and one way to the workspace for every AI client: MCP and the agent.
@@ -167,7 +171,7 @@ export async function buildApp(config: Config, opts: AppOptions = {}): Promise<F
           'Deployments should run dist/host.js as a separate user and set HOST_SOCKET.',
       );
     }
-    await registerWorkspace(app, config);
+    await registerWorkspace(app, config, opts.workspace);
     // Connections opened with revoked cookies must not stay open: close them all, and the
     // device that signed the others out reconnects with its fresh cookie.
     auth.onRevoke(() => {

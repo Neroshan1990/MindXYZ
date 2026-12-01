@@ -2,7 +2,7 @@ import { chmod, mkdir, rm } from 'node:fs/promises';
 import net from 'node:net';
 import path from 'node:path';
 import Fastify, { type FastifyInstance } from 'fastify';
-import { CodeIntelValues, type HostInfo } from '@mindxyz/shared';
+import { CodeIntelPush, type HostInfo } from '@mindxyz/shared';
 import type { HostConfig, WorkspaceConfig } from './config';
 import { errorHandler, parseInput } from './http';
 import { registerWorkspace, type WorkspaceOptions } from './workspace';
@@ -28,9 +28,11 @@ export async function buildHostApp(
   app.get('/host/info', async () => info);
 
   await registerWorkspace(app, config, opts);
-  // The server sends the code intelligence settings it keeps (at its start and on every change).
+  // The server sends the code intelligence settings and trusted projects it keeps (at its start
+  // and on every change).
   app.put('/host/code/settings', async (req) => {
-    app.codeIntel.apply(parseInput(CodeIntelValues, req.body));
+    const { values, trusted } = parseInput(CodeIntelPush, req.body);
+    app.codeIntel.apply(values, trusted);
     return { ok: true };
   });
   return app;

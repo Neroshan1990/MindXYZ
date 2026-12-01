@@ -1,12 +1,13 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../api/endpoints';
 import { download } from '../explorer/actions';
 import { openPalette } from '../palette/Palette';
-import { baseName, setState, useStore, type Tab } from '../store';
+import { baseName, errorMessage, notify, setState, useStore, type Tab } from '../store';
 import { confirmDialog } from '../ui/dialogs';
 import { CloseIcon } from '../ui/icons';
 import { LANGUAGE_LABELS, detectLanguage } from './languages';
 import { DiffPane } from './DiffPane';
+import { serverLabel, useLsp } from './lspStatus';
 import {
   attachView,
   closeDiff,
@@ -65,6 +66,7 @@ export function EditorPane() {
       {tabs.length > 0 && <TabBar tabs={tabs} activePath={activePath} />}
       {active && <Toolbar tab={active} />}
       {active?.conflict && !diff && <ConflictBanner tab={active} />}
+      {active?.status === 'ready' && !diff && <TrustBanner path={active.path} />}
       <div className="editor-body">
         <div ref={hostRef} className="cm-host" hidden={active?.status !== 'ready' || !!diff} />
         {active && diff && <DiffPane key={active.path} tab={active} diff={diff} />}
@@ -177,6 +179,7 @@ function Toolbar({ tab }: { tab: Tab }) {
           .filter(Boolean)
           .join(' · ')}
       </span>
+      <LspChip path={tab.path} />
       <div className="icon-buttons">
         <button disabled={!ready} title="Undo" aria-label="Undo" onClick={() => runCommand('undo')}>
           ↶
@@ -257,6 +260,82 @@ function ConflictBanner({ tab }: { tab: Tab }) {
       </button>
       <button className="btn danger" onClick={() => void saveDoc(tab.path, { force: true })}>
         Overwrite with mine
+      </button>
+    </div>
+  );
+}
+
+/** The language server of the file: its state, with details on hover. */
+function LspChip({ path }: { path: string }) {
+  const att = useLsp((s) => s.attached[path]);
+  const server = useLsp((s) => (att ? s.servers[att.key] : undefined));
+  const label = serverLabel(server);
+  if (!att || !server || !label) return null;
+  const title = [
+    server.detail,
+    server.mode === 'safe' ? "Safe mode: the project's own code is never run" : 'Trusted project',
+    server.memoryMb !== null ? `${server.memoryMb} MB` : null,
+    server.error,
+  ]
+    .filter(Boolean)
+    .join('\n');
+  return (
+    <span
+      className="lsp-chip"
+      data-state={server.state}
+      title={title}
+      aria-label={`Language server: ${label}`}
+    >
+      {label}
+      {server.mode === 'trusted' ? ' · trusted' : ''}
+    </span>
+  );
+}
+
+/** Projects whose "trust" offer was dismissed in this session. */
+const dismissedTrust = new Set<string>();
+
+/**
+ * With code execution allowed in Settings, an untrusted project's servers still run in safe mode;
+ * offer to trust the project (its own TypeScript and plugins, build scripts).
+ */
+function TrustBanner({ path }: { path: string }) {
+  const att = useLsp((s) => s.attached[path]);
+  const server = useLsp((s) => (att ? s.servers[att.key] : undefined));
+  const [, rerender] = useState(0);
+  const [busy, setBusy] = useState(false);
+  if (!att?.canTrust || !server || server.mode !== 'safe' || dismissedTrust.has(att.project)) {
+    return null;
+  }
+  const name = att.project || 'the workspace';
+  const trust = async () => {
+    setBusy(true);
+    try {
+      await api.setCodeTrust(att.project, true);
+      notify(`Trusted ${name}: its language server restarts with the project's own tools.`);
+    } catch (err) {
+      notify(`Could not trust ${name}: ${errorMessage(err)}`, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="banner info" role="status" aria-label="Project trust">
+      <span>
+        Safe mode for <b>{name}</b>: its language server does not run the project&apos;s own code
+        (its TypeScript version, plugins or build scripts). Trust it only if you trust its code.
+      </span>
+      <button className="btn" disabled={busy} onClick={() => void trust()}>
+        Trust project
+      </button>
+      <button
+        className="btn"
+        onClick={() => {
+          dismissedTrust.add(att.project);
+          rerender((n) => n + 1);
+        }}
+      >
+        Not now
       </button>
     </div>
   );

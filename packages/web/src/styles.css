@@ -683,6 +683,33 @@ h2 {
 .banner .btn {
   min-height: 30px;
 }
+.banner.info {
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  border-bottom: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+/* The file's language server (Phase 13a), in the editor toolbar. */
+.lsp-chip {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+}
+.lsp-chip[data-state='ready'] {
+  color: var(--ok);
+  border-color: color-mix(in srgb, var(--ok) 45%, transparent);
+}
+.lsp-chip[data-state='failed'] {
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+}
+@media (max-width: 767.98px) {
+  .lsp-chip {
+    display: none;
+  }
+}
 
 .editor-body {
   position: relative;

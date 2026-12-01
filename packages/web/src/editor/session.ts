@@ -27,6 +27,8 @@ import {
   type Tab,
 } from '../store';
 import { isDark, onThemeChange, useSettings } from '../settings';
+import { lspFileType } from '@mindxyz/shared';
+import type * as LspModule from './lsp';
 import { detectLanguage, loadLanguage } from './languages';
 
 /**
@@ -49,6 +51,8 @@ const languageSlot = new Compartment();
 const themeSlot = new Compartment();
 const wrapSlot = new Compartment();
 const tabSlot = new Compartment();
+/** The language server plugin for this doc (editor/lsp.ts), when one serves it. */
+const lspSlot = new Compartment();
 
 const themeExt = (): Extension => (isDark() ? oneDark : []);
 const wrapExt = (): Extension => (getState().wrap ? EditorView.lineWrapping : []);
@@ -91,6 +95,7 @@ function extensions(ref: Doc['ref']): Extension[] {
     themeSlot.of(themeExt()),
     wrapSlot.of(wrapExt()),
     tabSlot.of(tabExt()),
+    lspSlot.of([]),
     baseTheme,
     EditorView.updateListener.of((u) => {
       const doc = docs.get(ref.path);
@@ -136,7 +141,27 @@ function createDoc(path: string, content: string, etag: string) {
     .catch(() => {
       /* fall back to plain text */
     });
+  if (lspFileType(path)) withLsp((lsp) => lsp.attachDoc(ref.path));
 }
+
+/** Runs fn with the language server client, loading it on first use. */
+function withLsp(fn: (lsp: typeof LspModule) => unknown) {
+  import('./lsp').then(fn).catch(() => {
+    /* no language features; the editor works without them */
+  });
+}
+
+// ---------------------------------------------------------------- for the language server client
+
+/** A doc's current state (unsaved edits included); null when it is not open as text. */
+export const docState = (path: string): EditorState | null => docs.get(path)?.state ?? null;
+
+/** Change a doc, shown or not. */
+export const updateDoc = (path: string, spec: TransactionSpec) => applySpec(path, spec);
+
+/** Put the language server plugin into a doc (or take it out with []). */
+export const setLspExtension = (path: string, ext: Extension) =>
+  applySpec(path, { effects: lspSlot.reconfigure(ext) });
 
 /** Replace a doc's content with what is on disk, keeping undo history and cursor. */
 function replaceContent(path: string, content: string, etag: string) {
@@ -367,6 +392,7 @@ export async function checkDisk(path: string) {
 }
 
 export function closeDoc(path: string) {
+  if (docs.has(path) && lspFileType(path)) withLsp((lsp) => lsp.closeFile(path));
   docs.delete(path);
   if (viewPath === path) viewPath = null;
   setState((s) => {
@@ -381,11 +407,23 @@ export function closeDoc(path: string) {
 /** Keep tabs in sync after a file or folder was renamed from the explorer. */
 export function renamePath(from: string, to: string) {
   const move = (p: string) => (isWithin(p, from) ? to + p.slice(from.length) : p);
+  const reattach: [string, string][] = [];
   for (const [path, doc] of [...docs]) {
     if (!isWithin(path, from)) continue;
     docs.delete(path);
     doc.ref.path = move(path);
     docs.set(doc.ref.path, doc);
+    reattach.push([path, doc.ref.path]);
+  }
+  // The language server knows files by path: close the old one, open the new one.
+  if (reattach.length > 0) {
+    withLsp((lsp) => {
+      for (const [old, now] of reattach) {
+        if (lspFileType(old)) lsp.closeFile(old);
+        if (lspFileType(now)) void lsp.attachDoc(now);
+        else setLspExtension(now, []);
+      }
+    });
   }
   if (viewPath) viewPath = move(viewPath);
   setState((s) => ({

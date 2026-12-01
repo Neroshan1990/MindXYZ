@@ -66,7 +66,7 @@ export async function startServer(opts: StartOptions = {}): Promise<TestServer> 
       WORKSPACE_ROOT: root,
       HOST_SOCKET: socketPath,
     });
-    host = await buildHostApp(hostConfig);
+    host = await buildHostApp(hostConfig, opts.workspace);
     await listenOnSocket(host, hostConfig);
   }
 

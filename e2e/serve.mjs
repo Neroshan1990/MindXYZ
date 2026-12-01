@@ -31,6 +31,10 @@ write('hello.txt', 'hello\n');
 write('conflict.txt', CONFLICT_FILE);
 write('agent.txt', 'one\ntwo\n');
 write('lib/shapes.ts', 'export class Box {\n  area(): number {\n    return 1;\n  }\n}\n');
+// A small TypeScript project for the language server test (project "ts": its top-level folder).
+write('ts/tsconfig.json', JSON.stringify({ compilerOptions: { strict: true, target: 'es2022' } }));
+write('ts/util.ts', 'export function twice(n: number): number {\n  return n * 2;\n}\n');
+write('ts/main.ts', "import { twice } from './util';\n\nexport const four = twice(2);\n");
 
 // The agent's model, scripted: no API key, no network, no cost. A scenario is picked by text in
 // the user's message; its turns are the model's answers, one per request.

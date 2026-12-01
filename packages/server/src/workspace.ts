@@ -8,8 +8,11 @@ import {
   type GitDiffResponse,
   type GitFileResponse,
   type GitStatusResponse,
+  type CodeIntelLanguage,
   type TasksResponse,
 } from '@mindxyz/shared';
+import { LspManager } from './lsp/manager';
+import type { ServerSpec } from './lsp/servers';
 import { setAuditDetail } from './audit';
 import { ChangeFeed } from './changes';
 import type { WorkspaceConfig } from './config';
@@ -37,6 +40,8 @@ export const registerWebsocket = (app: FastifyInstance) =>
 export interface WorkspaceOptions {
   /** How often idle terminals are cleaned up. */
   sweepIntervalMs?: number;
+  /** Language server programs per language (tests use a fake server). */
+  lspSpecs?: Partial<Record<CodeIntelLanguage, ServerSpec>>;
 }
 
 /**
@@ -71,6 +76,13 @@ export async function registerWorkspace(
     storeFile: codeStoreFile(config.codeIndexDir, guard.root),
     warn,
   });
+  const lsp = new LspManager({
+    guard,
+    runtime: codeIntel,
+    specs: opts.lspSpecs,
+    log: (msg) => app.log.debug(msg),
+  });
+  app.addHook('onClose', () => lsp.dispose());
   app.get('/api/tasks', async (): Promise<TasksResponse> => ({
     tasks: await detectTasks(guard.root),
   }));
@@ -87,6 +99,7 @@ export async function registerWorkspace(
     },
     sweepIntervalMs: opts.sweepIntervalMs,
     changes,
+    lsp,
   });
   registerExecRoute(app, { guard, terminals: hub.terminals, announce: hub.announceTerminals });
   app.get('/api/git/diff', async (req): Promise<GitDiffResponse> => {
@@ -104,6 +117,7 @@ export async function registerWorkspace(
   });
   app.decorate('workspaceHub', hub);
   app.decorate('codeIntel', codeIntel);
+  app.decorate('lsp', lsp);
   return hub;
 }
 
@@ -113,5 +127,7 @@ declare module 'fastify' {
     workspaceHub: ReturnType<typeof registerWs>;
     /** The code intelligence settings this workspace applies (sent by the server). */
     codeIntel: CodeIntelRuntime;
+    /** The language servers of this workspace. */
+    lsp: LspManager;
   }
 }

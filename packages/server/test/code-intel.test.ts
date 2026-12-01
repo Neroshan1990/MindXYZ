@@ -139,10 +139,13 @@ describe('code intelligence on the workspace side', () => {
   it("the host's own copy survives its restart, but never with code execution on", () => {
     const file = path.join(tempDir('mx-cache-'), 'code-intel.json');
     const first = new CodeIntelRuntime(file);
-    first.apply({ ...profileValues('performance'), codeExecution: true });
+    first.apply({ ...profileValues('performance'), codeExecution: true }, ['proj']);
     expect(first.get().codeExecution).toBe(true);
+    expect(first.trusted()).toEqual(['proj']);
     const restarted = new CodeIntelRuntime(file);
     expect(restarted.get()).toEqual(profileValues('performance'));
+    // Trusted projects, like code execution, only ever come from the server.
+    expect(restarted.trusted()).toEqual([]);
     expect(statSync(file).mode & 0o777).toBe(0o600);
   });
 

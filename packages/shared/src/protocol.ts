@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { LSP_NONE_REASONS, LspAttachment, LspServerInfo } from './lsp';
 
 /**
  * WebSocket protocol shared by server and web client.
@@ -7,6 +8,9 @@ import { z } from 'zod';
 
 const terminalId = z.string().min(1).max(64);
 const dimension = z.number().int().min(1).max(1000);
+const lspKey = z.string().min(1).max(4200);
+/** A JSON-RPC message from the browser; /ws frames are limited to 1 MB. */
+const LSP_MESSAGE_MAX = 1_000_000;
 
 export const TerminalInfo = z.object({
   id: terminalId,
@@ -44,6 +48,15 @@ export const ClientMessage = z.discriminatedUnion('type', [
   z.object({ type: z.literal('term:resize'), id: terminalId, cols: dimension, rows: dimension }),
   /** Kill a running terminal, or remove an exited one from the list. */
   z.object({ type: z.literal('term:kill'), id: terminalId }),
+
+  /** Which language server serves a file (answered with lsp:attached). */
+  z.object({ type: z.literal('lsp:attach'), path: z.string().max(4096) }),
+  /** A JSON-RPC message for the language server `key` (see LspAttachment). */
+  z.object({
+    type: z.literal('lsp:msg'),
+    key: lspKey,
+    message: z.string().max(LSP_MESSAGE_MAX),
+  }),
 ]);
 export type ClientMessage = z.infer<typeof ClientMessage>;
 
@@ -78,6 +91,19 @@ export const ServerMessage = z.discriminatedUnion('type', [
     replay: z.boolean().optional(),
   }),
   z.object({ type: z.literal('term:exit'), id: terminalId, code: z.number().int().nullable() }),
+
+  /** The answer to lsp:attach: the server for the file, or why there is none. */
+  z.object({
+    type: z.literal('lsp:attached'),
+    path: z.string(),
+    attachment: LspAttachment.nullable(),
+    reason: z.enum(LSP_NONE_REASONS).nullable(),
+  }),
+  z.object({ type: z.literal('lsp:msg'), key: lspKey, message: z.string() }),
+  /** Every language server's state; sent to every client whenever one changes. */
+  z.object({ type: z.literal('lsp:status'), servers: z.array(LspServerInfo) }),
+  /** The server `key` was turned off (settings): drop its features until attached again. */
+  z.object({ type: z.literal('lsp:closed'), key: lspKey, reason: z.string() }),
 ]);
 export type ServerMessage = z.infer<typeof ServerMessage>;
 

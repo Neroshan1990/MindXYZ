@@ -263,6 +263,73 @@ test('Settings → Code intelligence: profiles, their costs, warnings for the ma
   }
 });
 
+test('TypeScript in the editor: errors, hover, go to definition, and trusting the project', async ({
+  page,
+}) => {
+  const balanced = {
+    engine: 'servers',
+    languages: ['typescript', 'python', 'web'],
+    maxServers: 3,
+    memoryCapMb: 1536,
+    idleStopMinutes: 10,
+    startServers: 'on-use',
+    preciseIndex: 'off',
+    cpuPriority: 'low',
+    agentErrors: true,
+  };
+  const headers = { 'x-requested-with': 'mindxyz' };
+  await login(page);
+  await treeItem(page, 'ts').click();
+  await openFromExplorer(page, 'main.ts');
+  const chip = page.locator('.lsp-chip');
+  await expect(chip).toHaveText('TypeScript: ready', { timeout: 30_000 });
+  await expect(chip).toHaveAttribute('title', /TypeScript \d+\.\d+\.\d+ \(MindXYZ's\)/);
+
+  // Hover: the type, from the server.
+  const content = page.locator('.cm-host .cm-content');
+  await content.getByText('twice', { exact: true }).last().hover();
+  await expect(page.locator('.cm-tooltip-hover')).toContainText('twice(n: number): number', {
+    timeout: 15_000,
+  });
+
+  // An error appears where it is typed.
+  await content.click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type('const s: string = four;');
+  await expect(page.locator('.cm-lintRange-error')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.cm-lintRange-error')).toHaveText('s');
+
+  // Go to definition (F12) opens the other file at the function.
+  await content.getByText('twice', { exact: true }).last().click();
+  await page.keyboard.press('F12');
+  await expect(page.locator('.editor-pane .crumbs')).toHaveText('ts/util.ts');
+  await expect(page.locator('.cm-activeLine')).toContainText('export function twice');
+
+  // With code execution off, there is nothing to trust.
+  const trustBanner = page.getByRole('status', { name: 'Project trust' });
+  await expect(trustBanner).toHaveCount(0);
+
+  try {
+    // Code execution on: the project runs in safe mode until it is trusted.
+    await page.request.put('/api/code/settings', {
+      headers,
+      data: { ...balanced, codeExecution: true },
+    });
+    await page.getByRole('button', { name: 'Close util.ts' }).click();
+    await openFromExplorer(page, 'util.ts');
+    await expect(trustBanner).toContainText('Safe mode for ts');
+    await trustBanner.getByRole('button', { name: 'Trust project' }).click();
+    await expect(trustBanner).toHaveCount(0);
+    await expect(chip).toHaveText('TypeScript: ready · trusted', { timeout: 30_000 });
+  } finally {
+    await page.request.put('/api/code/trust', { headers, data: { project: 'ts', trusted: false } });
+    await page.request.put('/api/code/settings', {
+      headers,
+      data: { ...balanced, codeExecution: false },
+    });
+  }
+});
+
 test('"Log out other devices" signs out another browser', async ({ page, browser }) => {
   const other = await browser.newPage();
   try {

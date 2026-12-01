@@ -28,7 +28,7 @@ import { detectMachine, type CodeIntelRuntime } from './runtime';
 const SUPPORTED = OUTLINE_EXTENSIONS.map((e) => `.${e}`).join(', ');
 
 /** Answer while code intelligence is off (the settings route is the server's, in single-process mode). */
-const ALWAYS_ON = new Set(['/api/code/machine', '/api/code/settings']);
+const ALWAYS_ON = new Set(['/api/code/machine', '/api/code/settings', '/api/code/trust']);
 
 /** Strips "./", leading and trailing slashes from a folder query. */
 const cleanPrefix = (p: string) =>

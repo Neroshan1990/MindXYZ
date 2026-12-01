@@ -6,6 +6,7 @@ import { parseClientMessage, type ClientMessage, type ServerMessage } from '@min
 import type { ChangeFeed } from './changes';
 import type { PathGuard } from './fs/pathGuard';
 import { DirWatcher } from './fs/watcher';
+import type { LspManager } from './lsp/manager';
 import { PtyManager, type PtyManagerOptions, type Subscriber } from './terminal/ptyManager';
 
 function send(socket: WebSocket, message: ServerMessage) {
@@ -32,6 +33,8 @@ export interface WsOptions {
   sweepIntervalMs?: number;
   /** Changes made through the IDE's routes; sent to every client (see ChangeFeed). */
   changes?: ChangeFeed;
+  /** Language servers, reached through lsp:* messages. */
+  lsp?: LspManager;
 }
 
 /**
@@ -72,8 +75,14 @@ export function registerWs(app: FastifyInstance, guard: PathGuard, opts: WsOptio
   const sweep = setInterval(() => terminals.sweep(), opts.sweepIntervalMs ?? 60_000);
   sweep.unref();
 
+  const { lsp } = opts;
+  const offLspStatus = lsp?.onStatus((servers) => {
+    for (const socket of clients.keys()) send(socket, { type: 'lsp:status', servers });
+  });
+
   app.addHook('onClose', async () => {
     offChanges?.();
+    offLspStatus?.();
     clearInterval(sweep);
     terminals.dispose();
     await watcher.close();
@@ -132,11 +141,16 @@ export function registerWs(app: FastifyInstance, guard: PathGuard, opts: WsOptio
     if (watcher.failure) send(socket, { type: 'fs:watch-error', ...watcher.failure });
     // fs:watch updates are applied one at a time so ref counts cannot race.
     let watchQueue = Promise.resolve();
+    const lspConn = lsp?.connect((m) => send(socket, m));
+    // A tab that reconnects learns where the servers are; with none, there is nothing to say.
+    const lspServers = lsp?.status() ?? [];
+    if (lspServers.length > 0) send(socket, { type: 'lsp:status', servers: lspServers });
 
     socket.on('close', () => {
       clients.delete(socket);
       client.dirs.forEach((abs) => watcher.remove(abs));
       terminals.detachAll(client.subscriber);
+      if (lspConn) lsp?.disconnect(lspConn);
     });
 
     socket.on('message', (raw, isBinary) => {
@@ -185,6 +199,27 @@ export function registerWs(app: FastifyInstance, guard: PathGuard, opts: WsOptio
             break;
           case 'term:kill':
             terminals.kill(msg.id);
+            break;
+          case 'lsp:attach': {
+            const path = msg.path;
+            if (!lsp) {
+              send(socket, { type: 'lsp:attached', path, attachment: null, reason: 'off' });
+              break;
+            }
+            lsp.attach(path).then(
+              (r) => send(socket, { type: 'lsp:attached', path, ...r }),
+              () =>
+                send(socket, {
+                  type: 'lsp:attached',
+                  path,
+                  attachment: null,
+                  reason: 'unsupported',
+                }),
+            );
+            break;
+          }
+          case 'lsp:msg':
+            if (lsp && lspConn) lsp.fromClient(lspConn, msg.key, msg.message);
             break;
         }
       } catch (err) {

@@ -17,6 +17,7 @@ import type {
   CodeIntelSettingsResponse,
   CodeIntelValues,
   CodeMachineResponse,
+  CodeTrustResponse,
   CreateRequest,
   CreateTokenRequest,
   CreateTokenResponse,
@@ -110,6 +111,8 @@ export const api = {
   saveCodeSettings: (values: CodeIntelValues) =>
     apiSend<CodeIntelSettingsResponse>('PUT', '/api/code/settings', values),
   codeMachine: () => apiGet<CodeMachineResponse>('/api/code/machine'),
+  setCodeTrust: (project: string, trusted: boolean) =>
+    apiSend<CodeTrustResponse>('PUT', '/api/code/trust', { project, trusted }),
 
   agentStatus: () => apiGet<AgentStatus>('/api/agent/status'),
   agentSpending: () => apiGet<AgentSpendingResponse>('/api/agent/spending'),

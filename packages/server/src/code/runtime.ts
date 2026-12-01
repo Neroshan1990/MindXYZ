@@ -23,6 +23,7 @@ export const CODE_INTEL_OFF =
  */
 export class CodeIntelRuntime {
   private values: CodeIntelValues;
+  private trustedProjects: string[] = [];
   private readonly listeners = new Set<(v: CodeIntelValues) => void>();
 
   constructor(
@@ -49,8 +50,15 @@ export class CodeIntelRuntime {
     return this.values;
   }
 
-  apply(values: CodeIntelValues) {
+  /** Projects whose language servers may run project code (with code execution on). */
+  trusted(): readonly string[] {
+    return this.trustedProjects;
+  }
+
+  /** Never cached by the host: like code execution, trust only comes from the server. */
+  apply(values: CodeIntelValues, trusted: readonly string[] = []) {
     this.values = values;
+    this.trustedProjects = [...trusted];
     if (this.cacheFile) {
       try {
         writeJsonFile(this.cacheFile, { ...values, codeExecution: false });
