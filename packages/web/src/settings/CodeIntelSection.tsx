@@ -6,6 +6,7 @@ import {
   CODE_INTEL_PROFILES,
   CODE_INTEL_PROFILE_INFO,
   CPU_PRIORITIES,
+  MAX_SERVERS_LIMIT,
   PRECISE_INDEX,
   START_SERVERS,
   describeSelection,
@@ -191,15 +192,16 @@ export function CodeIntelSection() {
     <section className="settings-section" aria-labelledby="ci-title">
       <h4 id="ci-title">Code intelligence</h4>
       <p className="muted-text small">
-        How much memory and CPU code navigation may use, for the editor, the agent and AI clients.
-        The code graph runs today. Language servers come in a later update: their settings are kept
-        now and apply when they arrive.
+        How much memory and CPU code navigation may use, for the editor, the agent and AI clients:
+        the code graph, and language servers for errors, completion and safe renames in the editor.
       </p>
       {machine && (
         <p className="muted-text small" data-testid="ci-machine">
           This machine: {formatMb(machine.totalMb)} of memory, {machine.cores} core
           {machine.cores === 1 ? '' : 's'}. Language servers installed:{' '}
           {installed.length > 0 ? installed.join(', ') : 'none'}.
+          {installed.length < CODE_INTEL_LANGUAGES.length &&
+            ' Sizes count only these: a language without a server stays on the code graph.'}
         </p>
       )}
 
@@ -208,7 +210,7 @@ export function CodeIntelSection() {
           const info = CODE_INTEL_PROFILE_INFO[id];
           const v = profileValues(id, draft);
           const fit = machine ? profileFit(id, machine) : { fits: true };
-          const needs = memoryNeeded(v);
+          const needs = memoryNeeded(v, machine?.servers);
           return (
             <button
               key={id}
@@ -226,7 +228,7 @@ export function CodeIntelSection() {
               </span>
               <span className="ci-profile-runs">{info.runs}</span>
               <span className="ci-profile-mem">
-                {formatRange(memoryEstimate(v))}
+                {formatRange(memoryEstimate(v, machine?.servers))}
                 {needs > 0 && ` · needs ${formatMb(needs)}`}
               </span>
               {!fit.fits && <span className="ci-profile-why">{fit.reason}</span>}
@@ -308,12 +310,12 @@ export function CodeIntelSection() {
             type="number"
             aria-label="Servers at once"
             min={1}
-            max={8}
+            max={MAX_SERVERS_LIMIT}
             value={draft.maxServers}
             disabled={!servers}
             onChange={(e) => {
               const n = Math.round(Number(e.target.value));
-              if (n >= 1 && n <= 8) edit({ maxServers: n });
+              if (n >= 1 && n <= MAX_SERVERS_LIMIT) edit({ maxServers: n });
             }}
           />
         </Field>

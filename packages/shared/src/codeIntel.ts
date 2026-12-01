@@ -74,14 +74,20 @@ export const START_SERVERS = ['on-use', 'on-open'] as const;
 export const PRECISE_INDEX = ['off', 'idle', 'on-save'] as const;
 export const CPU_PRIORITIES = ['low', 'normal'] as const;
 
+/** The most servers at once Settings allows (every server there is: 11). */
+export const MAX_SERVERS_LIMIT = 12;
+
 const canonical = (langs: CodeIntelLanguage[]) =>
   CODE_INTEL_LANGUAGES.filter((l) => langs.includes(l));
 
 export const CodeIntelValues = z.object({
   engine: z.enum(CODE_ENGINES),
   languages: z.array(z.enum(CODE_INTEL_LANGUAGES)).max(20).transform(canonical),
-  /** Language servers running at once; starting one more stops the least recently used. */
-  maxServers: z.number().int().min(1).max(8),
+  /**
+   * Language server processes running at once (web files have one per file type); starting one
+   * more stops the least recently used.
+   */
+  maxServers: z.number().int().min(1).max(MAX_SERVERS_LIMIT),
   /** A server above this is stopped and restarted. Node-based servers also get it as heap limit. */
   memoryCapMb: z.number().int().min(256).max(16_384),
   /** Minutes without use before a server stops; null: never. */
@@ -164,7 +170,7 @@ export const CODE_INTEL_PROFILE_INFO: Record<
     values: {
       engine: 'servers',
       languages: [...CODE_INTEL_LANGUAGES],
-      maxServers: CODE_INTEL_LANGUAGES.length,
+      maxServers: 11,
       memoryCapMb: 4096,
       idleStopMinutes: null,
       startServers: 'on-open',
@@ -209,44 +215,71 @@ interface MemRange {
   worst: number;
 }
 
-/** Rough memory per part, in MB, typical to worst. Estimates until 13a measures them. */
+interface ServerMemory extends MemRange {
+  /** Server processes the language can run (web files: one per file type). */
+  processes: number;
+  /** The typical figure was measured (on the MindXYZ repository, 2026-12-02), not estimated. */
+  measured: boolean;
+}
+
+/**
+ * Memory per part, in MB, typical to worst, per server process. TypeScript, Python, web files and
+ * Bash: typical measured on the MindXYZ repository (TypeScript 480, Pyright 140, HTML 130, CSS
+ * 105, YAML 95, JSON and Dockerfile 70, Bash 120); worst estimated for large projects. Go, Rust
+ * and C/C++ are estimates: their servers are not bundled.
+ */
 export const CODE_INTEL_MEMORY: {
   graph: MemRange;
   indexer: MemRange;
-  servers: Record<CodeIntelLanguage, MemRange>;
+  servers: Record<CodeIntelLanguage, ServerMemory>;
 } = {
   graph: { typical: 30, worst: 120 },
   /** One precise indexing job at a time. */
   indexer: { typical: 0, worst: 1000 },
   servers: {
-    typescript: { typical: 300, worst: 1000 },
-    python: { typical: 250, worst: 800 },
-    web: { typical: 120, worst: 480 },
-    bash: { typical: 50, worst: 200 },
-    go: { typical: 300, worst: 1000 },
-    rust: { typical: 700, worst: 3000 },
-    cpp: { typical: 500, worst: 3000 },
+    typescript: { processes: 1, typical: 480, worst: 1500, measured: true },
+    python: { processes: 1, typical: 150, worst: 800, measured: true },
+    web: { processes: 5, typical: 95, worst: 250, measured: true },
+    bash: { processes: 1, typical: 120, worst: 300, measured: true },
+    go: { processes: 1, typical: 300, worst: 1000, measured: false },
+    rust: { processes: 1, typical: 700, worst: 3000, measured: false },
+    cpp: { processes: 1, typical: 500, worst: 3000, measured: false },
   },
 };
 
+/** Which servers are installed (the machine's), or null when not known: then all count. */
+export type InstalledServers = Record<CodeIntelLanguage, string | null> | null | undefined;
+
+/** The selected languages that can run a server: all of them, or those installed. */
+const runnable = (v: CodeIntelValues, installed: InstalledServers) =>
+  canonical(v.languages).filter((l) => !installed || !!installed[l]);
+
+/** How many server processes the selected (and installed) languages can run in all. */
+export const serverProcesses = (v: CodeIntelValues, installed?: InstalledServers) =>
+  runnable(v, installed).reduce((n, l) => n + CODE_INTEL_MEMORY.servers[l].processes, 0);
+
 const RAM_TIERS_MB = [1024, 2048, 4096, 8192, 16_384, 32_768, 65_536, 131_072];
 
-/** Extra memory the selection uses, typical to worst, in MB. */
-export function memoryEstimate(v: CodeIntelValues): MemRange {
+/**
+ * Extra memory the selection uses, typical to worst, in MB. Given the machine's installed servers,
+ * languages without one cost nothing (they stay on the code graph).
+ */
+export function memoryEstimate(v: CodeIntelValues, installed?: InstalledServers): MemRange {
   if (v.engine === 'off') return { typical: 0, worst: 0 };
   const m = CODE_INTEL_MEMORY;
   let { typical, worst } = m.graph;
   if (v.engine === 'servers') {
-    // The servers that can run at once: the biggest ones, each held under the cap.
-    const running = canonical(v.languages)
-      .map((l) => m.servers[l])
+    const langs = runnable(v, installed);
+    // The servers that can run at once: the biggest processes, each held under the cap.
+    const running = langs
+      .flatMap((l) => Array.from({ length: m.servers[l].processes }, () => m.servers[l]))
       .sort((a, b) => b.worst - a.worst)
       .slice(0, v.maxServers);
     for (const s of running) {
       typical += Math.min(s.typical, v.memoryCapMb);
       worst += Math.min(s.worst, v.memoryCapMb);
     }
-    if (v.preciseIndex !== 'off' && hasPrecise(v)) {
+    if (v.preciseIndex !== 'off' && langs.some((l) => PRECISE.has(l))) {
       typical += m.indexer.typical;
       worst += Math.min(m.indexer.worst, v.memoryCapMb);
     }
@@ -255,8 +288,8 @@ export function memoryEstimate(v: CodeIntelValues): MemRange {
 }
 
 /** The machine memory a selection needs: its worst case within three quarters of it. 0: any. */
-export function memoryNeeded(v: CodeIntelValues): number {
-  const { worst } = memoryEstimate(v);
+export function memoryNeeded(v: CodeIntelValues, installed?: InstalledServers): number {
+  const { worst } = memoryEstimate(v, installed);
   if (worst === 0) return 0;
   return RAM_TIERS_MB.find((t) => worst <= t * 0.75) ?? RAM_TIERS_MB.at(-1)!;
 }
@@ -310,8 +343,8 @@ export function drawbacksOf(v: CodeIntelValues): string[] {
   const out: string[] = [];
   if (v.startServers === 'on-use') out.push('First use of a language waits for its server.');
   else out.push('Servers for every language start at project open.');
-  if (v.languages.length > v.maxServers) {
-    out.push(`A ${ordinal(v.maxServers + 1)} language stops one.`);
+  if (serverProcesses(v) > v.maxServers) {
+    out.push(`A ${ordinal(v.maxServers + 1)} server stops the least recently used one.`);
   }
   const off = CODE_INTEL_LANGUAGES.filter((l) => !v.languages.includes(l)).map((l) => SHORT[l]);
   if (off.length > 0) out.push(`${list(off)} off.`);
@@ -374,7 +407,7 @@ export function valueNote(field: CodeIntelField, v: CodeIntelValues): CodeIntelN
     }
     case 'maxServers':
       return {
-        gives: `${v.maxServers} language${v.maxServers === 1 ? '' : 's'} ready at once.`,
+        gives: `${v.maxServers} server${v.maxServers === 1 ? '' : 's'} ready at once (web files have one per file type).`,
         costs: `Opening a ${ordinal(v.maxServers + 1)} stops the least recently used one; going back to it waits for a restart.`,
       };
     case 'memoryCapMb':
@@ -494,7 +527,7 @@ export function describeSelection(
   v: CodeIntelValues,
   machine?: CodeIntelMachine | null,
 ): CodeIntelSummary {
-  const memory = memoryEstimate(v);
+  const memory = memoryEstimate(v, machine?.servers);
   const warnings: CodeIntelWarning[] = [];
   const servers = v.engine === 'servers';
 
@@ -520,11 +553,12 @@ export function describeSelection(
         field: 'languages',
         text: 'No language selected: no server will start, so this is the same as Lite.',
       });
-    } else if (v.maxServers > v.languages.length) {
+    } else if (v.maxServers > serverProcesses(v)) {
+      const n = serverProcesses(v);
       warnings.push({
         level: 'info',
         field: 'maxServers',
-        text: `Only ${v.languages.length} language${v.languages.length === 1 ? ' is' : 's are'} selected; a limit of ${v.maxServers} servers has no effect.`,
+        text: `The selected languages run at most ${n} server${n === 1 ? '' : 's'}; a limit of ${v.maxServers} has no effect.`,
       });
     }
     if (v.preciseIndex !== 'off' && v.languages.length > 0 && !hasPrecise(v)) {
@@ -595,7 +629,7 @@ export function describeSelection(
     profile: profileOf(v),
     runs: runsOf(v),
     memory,
-    needsMb: memoryNeeded(v),
+    needsMb: memoryNeeded(v, machine?.servers),
     drawbacks: drawbacksOf(v),
     warnings,
   };
@@ -609,7 +643,8 @@ export interface CodeIntelProfileFit {
 
 /** Whether a profile fits this machine's memory; profiles that do not are greyed out. */
 export function profileFit(id: CodeIntelProfileId, machine: CodeIntelMachine): CodeIntelProfileFit {
-  const needs = memoryNeeded(profileValues(id));
+  // Only the servers installed here count: a language without one stays on the code graph.
+  const needs = memoryNeeded(profileValues(id), machine.servers);
   // A "16 GB" machine reports a little less (the kernel's share, a VM's overhead).
   if (needs * 0.9 <= machine.totalMb) return { fits: true };
   return {

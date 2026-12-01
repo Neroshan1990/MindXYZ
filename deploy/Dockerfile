@@ -9,6 +9,9 @@ ARG PNPM_VERSION=12.16.1
 # ---------------------------------------------------------------- build
 FROM ${NODE_IMAGE} AS build
 ARG PNPM_VERSION
+# Language servers for the editor (TypeScript, Python, JSON/CSS/HTML/YAML/Dockerfile, Bash), about
+# 150 MB: bundled (default) or none (--build-arg LANGUAGE_SERVERS=none; servers on PATH still work).
+ARG LANGUAGE_SERVERS=bundled
 # node-pty compiles a native addon.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends python3 make g++ \
@@ -26,6 +29,11 @@ RUN pnpm install --frozen-lockfile
 COPY . .
 RUN pnpm build \
  && pnpm --filter @mindxyz/server deploy --prod /out/deploy \
+ && case "$LANGUAGE_SERVERS" in \
+      bundled) ;; \
+      none) node deploy/prune-language-servers.mjs /out/deploy ;; \
+      *) echo "LANGUAGE_SERVERS must be bundled or none" >&2; exit 1 ;; \
+    esac \
  && mkdir -p /out/app \
  && cp -r /out/deploy/dist /out/deploy/node_modules /out/deploy/package.json /out/app/ \
  && cp -r packages/web/dist /out/web

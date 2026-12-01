@@ -67,3 +67,17 @@ jobs:
             echo "host.js started with SESSION_SECRET set" >&2
             exit 1
           fi
+          # The language servers are in the image, started from MindXYZ's own install.
+          docker run --rm mindxyz:ci sh -c 'for p in typescript-language-server pyright yaml-language-server bash-language-server; do test -d /app/node_modules/$p; done'
+      - name: Image without language servers
+        run: |
+          set -euo pipefail
+          docker build -f deploy/Dockerfile --build-arg LANGUAGE_SERVERS=none -t mindxyz:slim .
+          docker run --rm mindxyz:slim sh -c '! test -e /app/node_modules/pyright && ! test -e /app/node_modules/typescript-language-server'
+          # Both roles still start (timeout ends them: exit 124 means they were running).
+          set +e
+          docker run --rm -e HOST_SOCKET=/tmp/h.sock mindxyz:slim timeout 5 node /app/dist/host.js
+          code=$?
+          set -e
+          test "$code" = 124
+          docker image ls --format '{{.Tag}} {{.Size}}' mindxyz

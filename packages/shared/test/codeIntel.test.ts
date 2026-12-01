@@ -75,10 +75,42 @@ describe('memory estimates', () => {
     expect(rows).toEqual([
       ['off', 'none', 0],
       ['lite', '30 MB–120 MB', 1024],
-      ['balanced', '700 MB–2.3 GB', 4096],
-      ['performance', '2.1 GB–10 GB', 16_384],
-      ['maximum', '2.2 GB–10 GB', 16_384],
+      ['balanced', '755 MB–2.6 GB', 4096],
+      ['performance', '2.2 GB–10 GB', 16_384],
+      ['maximum', '2.7 GB–12 GB', 16_384],
     ]);
+  });
+
+  it('count server processes: web files are five (one per file type)', () => {
+    const web: Values = { ...profileValues('balanced'), languages: ['web'], maxServers: 12 };
+    // Five servers of 95–250 MB, plus the graph.
+    expect(memoryEstimate(web)).toEqual({ typical: 30 + 5 * 95, worst: 120 + 5 * 250 });
+    expect(memoryEstimate({ ...web, maxServers: 2 })).toEqual({
+      typical: 30 + 2 * 95,
+      worst: 120 + 2 * 250,
+    });
+  });
+
+  it('with the machine known, count only the servers installed there', () => {
+    // This WSL: TypeScript, Python, web files and Bash bundled; no Go, Rust or C/C++.
+    const m = machine(7863, 12);
+    m.servers.go = null;
+    m.servers.rust = null;
+    m.servers.cpp = null;
+    const perf = profileValues('performance');
+    // TypeScript 1500, Python 800, Bash 300, three web servers 250, the graph, one indexer.
+    expect(memoryEstimate(perf, m.servers).worst).toBe(1500 + 800 + 300 + 3 * 250 + 120 + 1000);
+    expect(memoryNeeded(perf, m.servers)).toBe(8192);
+    expect(profileFit('performance', m).fits).toBe(true);
+    expect(profileFit('maximum', m).fits).toBe(true);
+    // Install rust-analyzer and Performance needs 16 GB again.
+    m.servers.rust = '/usr/bin/rust-analyzer';
+    expect(profileFit('performance', m)).toEqual({
+      fits: false,
+      reason: 'Needs about 16 GB; this machine has 7.7 GB.',
+    });
+    // The summary uses the same figures as the cards.
+    expect(describeSelection(perf, m).needsMb).toBe(16_384);
   });
 
   it('count only the servers that can run at once, each held under the memory cap', () => {
@@ -107,6 +139,8 @@ describe('describeSelection', () => {
     expect(describeSelection(profileValues('lite')).drawbacks[0]).toMatch(/matched by name/);
     expect(describeSelection(profileValues('balanced')).drawbacks).toEqual([
       'First use of a language waits for its server.',
+      // TypeScript, Python and five web file servers, three at a time.
+      'A 4th server stops the least recently used one.',
       'Bash, Go, Rust and C/C++ off.',
     ]);
     expect(describeSelection(profileValues('maximum')).drawbacks).toEqual(
@@ -121,7 +155,9 @@ describe('describeSelection', () => {
     expect(describeSelection(custom).runs).toBe(
       'Graph + servers for TypeScript, Python and web files',
     );
-    expect(describeSelection(custom).drawbacks).toContain('A 3rd language stops one.');
+    expect(describeSelection(custom).drawbacks).toContain(
+      'A 3rd server stops the least recently used one.',
+    );
   });
 
   it('warns about rust-analyzer under a 2 GB cap and about code execution', () => {
@@ -144,8 +180,8 @@ describe('describeSelection', () => {
       'info: Without language servers, languages and errors for the agent have no effect.',
     ]);
     expect(texts({ ...profileValues('balanced'), languages: [] })[0]).toMatch(/^warn: No language/);
-    expect(texts({ ...profileValues('balanced'), maxServers: 5 })[0]).toMatch(
-      /^info: Only 3 languages.*limit of 5/,
+    expect(texts({ ...profileValues('balanced'), maxServers: 8 })[0]).toBe(
+      'info: The selected languages run at most 7 servers; a limit of 8 has no effect.',
     );
     const webOnly: Values = { ...profileValues('balanced'), languages: ['web'], maxServers: 1 };
     expect(texts({ ...webOnly, preciseIndex: 'idle' })).toEqual([
@@ -154,10 +190,10 @@ describe('describeSelection', () => {
   });
 
   it('checks the worst case against the machine: over half warns, over three quarters is danger', () => {
-    const balanced = profileValues('balanced'); // worst 2400 MB
+    const balanced = profileValues('balanced'); // worst 2670 MB
     expect(texts(balanced, machine(8192))).toEqual([]);
     expect(texts(balanced, machine(4096))).toEqual([
-      expect.stringMatching(/^warn: The worst case, 2\.3 GB, is over half of the 4 GB/),
+      expect.stringMatching(/^warn: The worst case, 2\.6 GB, is over half of the 4 GB/),
     ]);
     expect(texts(balanced, machine(3000))[0]).toMatch(/^danger: .*three quarters/);
     // Danger sorts first.

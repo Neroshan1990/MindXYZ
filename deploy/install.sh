@@ -18,6 +18,8 @@
 #                      users (the workspace folder is never deleted)
 #   --prefix DIR       install location (default /opt/mindxyz)
 #   --no-service       build and lay out files only; no users, no systemd (for testing)
+#   --no-language-servers  leave out the bundled language servers (about 150 MB); servers found
+#                      on PATH are still used
 #   -h, --help         show this help
 #
 # Non-interactive installs: set MINDXYZ_PASSWORD_HASH (from `node dist/hash-password.js --raw`)
@@ -48,6 +50,7 @@ INSTALL_DEPS=0
 UNINSTALL=0
 PURGE=0
 NO_SERVICE=0
+NO_LANGUAGE_SERVERS=0
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
@@ -70,6 +73,7 @@ while [[ $# -gt 0 ]]; do
     --purge) PURGE=1; shift ;;
     --prefix) PREFIX="${2:?--prefix needs a folder}"; shift 2 ;;
     --no-service) NO_SERVICE=1; shift ;;
+    --no-language-servers) NO_LANGUAGE_SERVERS=1; shift ;;
     -h | --help) usage; exit 0 ;;
     *) die "unknown option: $1 (see --help)" ;;
   esac
@@ -180,6 +184,9 @@ export npm_config_store_dir="${PNPM_STORE_DIR:-$PREFIX/.pnpm-store}"
     exit 1
   }
   pnpm --filter @mindxyz/server deploy --prod --reporter=silent "$build/.deploy"
+  if [[ $NO_LANGUAGE_SERVERS -eq 1 ]]; then
+    node deploy/prune-language-servers.mjs "$build/.deploy"
+  fi
 )
 
 say "Installing release $release"

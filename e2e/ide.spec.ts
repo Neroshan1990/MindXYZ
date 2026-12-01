@@ -169,19 +169,20 @@ test('Settings → Code intelligence: profiles, their costs, warnings for the ma
   page,
 }) => {
   await login(page);
-  // A small machine with one server installed: the big profiles do not fit, Balanced warns.
+  // A small machine with the bundled servers and rust-analyzer, no Bash server, Go or C/C++:
+  // sizes count only what is installed. The big profiles do not fit, Balanced warns.
   await page.route('**/api/code/machine', (route) =>
     route.fulfill({
       json: {
         totalMb: 3700,
         cores: 2,
         servers: {
-          typescript: '/usr/bin/typescript-language-server',
-          python: null,
-          web: null,
+          typescript: '/app/node_modules/typescript-language-server/lib/cli.mjs',
+          python: '/app/node_modules/pyright/langserver.index.js',
+          web: '/app/node_modules/vscode-langservers-extracted/bin/vscode-json-language-server',
           bash: null,
           go: null,
-          rust: null,
+          rust: '/usr/bin/rust-analyzer',
           cpp: null,
         },
       },
@@ -199,15 +200,15 @@ test('Settings → Code intelligence: profiles, their costs, warnings for the ma
   try {
     await expect(profiles.getByRole('radio')).toHaveCount(5);
     await expect(radio('Balanced')).toHaveAttribute('aria-checked', 'true');
-    await expect(radio('Balanced')).toContainText('700 MB–2.3 GB · needs 4 GB');
+    await expect(radio('Balanced')).toContainText('755 MB–2.6 GB · needs 4 GB');
     await expect(radio('Performance')).toBeDisabled();
     await expect(radio('Performance')).toContainText('Needs about 16 GB; this machine has 3.6 GB.');
     await expect(section.getByTestId('ci-machine')).toContainText(
-      '3.6 GB of memory, 2 cores. Language servers installed: TypeScript/JS.',
+      '3.6 GB of memory, 2 cores. Language servers installed: TypeScript/JS, Python, Web files (JSON, CSS, HTML, YAML, Dockerfile), Rust. Sizes count only these',
     );
     await expect(drawbacks).toContainText('First use of a language waits for its server.');
-    await expect(warnings).toContainText('Warning: The worst case, 2.3 GB, is over half');
-    await expect(warnings).toContainText('Not installed: Python (pyright-langserver), web files');
+    await expect(warnings).toContainText('Warning: The worst case, 2.6 GB, is over half');
+    await expect(warnings).not.toContainText('Not installed');
 
     // Off: nothing runs, and the code routes (and the agent's code tools) say so.
     await radio('Off').click();

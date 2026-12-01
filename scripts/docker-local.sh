@@ -78,7 +78,9 @@ build_image() {
     buildenv=(DOCKER_BUILDKIT=0)
   fi
   echo "Building $IMAGE ..."
-  env "${buildenv[@]}" docker build -f "$DEPLOY/Dockerfile" -t "$IMAGE" "$ROOT"
+  # LANGUAGE_SERVERS=none leaves the bundled language servers out of the image (about 150 MB).
+  env "${buildenv[@]}" docker build -f "$DEPLOY/Dockerfile" -t "$IMAGE" \
+    --build-arg "LANGUAGE_SERVERS=${LANGUAGE_SERVERS:-bundled}" "$ROOT"
 }
 
 # Prints a password: $MINDXYZ_PASSWORD, a generated one (saved to PASSWORD_FILE), or asked for.
