@@ -116,7 +116,7 @@ for (const split of [false, true]) {
       const locations = def.result as { uri?: string; targetUri?: string }[];
       expect(locations.map((l) => l.uri ?? l.targetUri)).toEqual([lspUri('proj/src/b.ts')]);
 
-      expect(await status((x) => x.detail !== null)).toMatchObject({
+      expect(await status((x) => x.detail !== null && x.state === 'ready')).toMatchObject({
         state: 'ready',
         mode: 'safe',
         detail: `TypeScript ${tsVersion} (MindXYZ's)`,
@@ -137,7 +137,9 @@ for (const split of [false, true]) {
         url: '/api/code/settings',
         payload: { ...DEFAULT_CODE_INTEL, codeExecution: true },
       });
-      expect(await status((x) => x.mode === 'trusted' && x.detail !== null)).toMatchObject({
+      expect(
+        await status((x) => x.mode === 'trusted' && x.detail !== null && x.state === 'ready'),
+      ).toMatchObject({
         state: 'ready',
         detail: `TypeScript ${tsVersion} (the project's)`,
       });

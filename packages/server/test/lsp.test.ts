@@ -225,7 +225,11 @@ for (const split of [false, true]) {
       expect(h.init).toMatchObject({ mode: 'safe', cap: DEFAULT_CODE_INTEL.memoryCapMb });
       expect(h.rootUri).toBe(`file://${path.join(root, 'proj')}`);
       expect(
-        await status(ws, (x) => x.key === 'typescript:proj' && x.detail !== null),
+        // The detail can arrive while the server is still starting: wait for both.
+        await status(
+          ws,
+          (x) => x.key === 'typescript:proj' && x.detail !== null && x.state === 'ready',
+        ),
       ).toMatchObject({
         state: 'ready',
         mode: 'safe',
