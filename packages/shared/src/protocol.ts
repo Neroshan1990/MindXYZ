@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { FLOW_RUN_STATES, FlowRunId } from './flow';
 import { LSP_NONE_REASONS, LspAttachment, LspServerInfo } from './lsp';
 
 /**
@@ -104,6 +105,12 @@ export const ServerMessage = z.discriminatedUnion('type', [
   z.object({ type: z.literal('lsp:status'), servers: z.array(LspServerInfo) }),
   /** The server `key` was turned off (settings): drop its features until attached again. */
   z.object({ type: z.literal('lsp:closed'), key: lspKey, reason: z.string() }),
+  /** A function-flow recording started, ended or was removed: fetch it again. */
+  z.object({
+    type: z.literal('flow:status'),
+    id: FlowRunId,
+    state: z.enum([...FLOW_RUN_STATES, 'deleted']),
+  }),
 ]);
 export type ServerMessage = z.infer<typeof ServerMessage>;
 

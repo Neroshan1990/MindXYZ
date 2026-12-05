@@ -1,4 +1,4 @@
-import { rmSync } from 'node:fs';
+import { cpSync, rmSync } from 'node:fs';
 import { defineConfig } from 'tsup';
 
 // Both builds write to dist/; clear it once here instead of racing two clean steps.
@@ -23,6 +23,13 @@ export default defineConfig([
     noExternal: ['@mindxyz/shared'],
     // Keep "node:" on built-in imports: node:sqlite (the code index) has no bare name.
     removeNodeProtocol: false,
+    // The function-flow tracers are loaded into the user's programs as they are, not bundled.
+    onSuccess: async () => {
+      cpSync('trace', 'dist/trace', {
+        recursive: true,
+        filter: (src) => !src.includes('__pycache__'),
+      });
+    },
   },
   {
     // The MCP stdio bridge runs on the user's own computer: one self-contained file that needs

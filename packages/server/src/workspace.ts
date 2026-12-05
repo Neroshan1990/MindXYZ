@@ -1,6 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import websocket from '@fastify/websocket';
+import { mkdtempSync } from 'node:fs';
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import {
   PathQuery,
@@ -17,6 +19,8 @@ import { setAuditDetail } from './audit';
 import { ChangeFeed } from './changes';
 import type { WorkspaceConfig } from './config';
 import { registerExecRoute } from './exec';
+import { FlowRecorder } from './flow/recorder';
+import { registerFlowRoutes } from './flow/routes';
 import { PathGuard } from './fs/pathGuard';
 import { registerFsRoutes } from './fs/routes';
 import { registerTransferRoutes } from './fs/transfer';
@@ -72,7 +76,7 @@ export async function registerWorkspace(
     config.codeIndexDir ? path.join(config.codeIndexDir, 'code-intel.json') : null,
     warn,
   );
-  registerCodeRoutes(app, guard, files, codeIntel, {
+  const codeIndex = registerCodeRoutes(app, guard, files, codeIntel, {
     storeFile: codeStoreFile(config.codeIndexDir, guard.root),
     warn,
   });
@@ -102,6 +106,25 @@ export async function registerWorkspace(
     lsp,
   });
   registerExecRoute(app, { guard, terminals: hub.terminals, announce: hub.announceTerminals });
+  // Function-flow recordings live in the terminal user's state folder (a temporary one in tests).
+  const flowDir = config.codeIndexDir
+    ? path.join(config.codeIndexDir, 'flows')
+    : mkdtempSync(path.join(os.tmpdir(), 'mindxyz-flows-'));
+  const flows = new FlowRecorder({
+    guard,
+    terminals: hub.terminals,
+    announce: hub.announceTerminals,
+    broadcast: (msg) => hub.broadcast(msg),
+    runtime: codeIntel,
+    outline: (rel) => codeIndex.outline(rel),
+    dir: flowDir,
+    log: warn,
+  });
+  registerFlowRoutes(app, flows, codeIntel);
+  app.addHook('onClose', async () => {
+    flows.dispose();
+    if (!config.codeIndexDir) await fs.rm(flowDir, { recursive: true, force: true });
+  });
   app.get('/api/git/diff', async (req): Promise<GitDiffResponse> => {
     const { path } = parseInput(PathQuery, req.query);
     return gitDiff(guard, path);

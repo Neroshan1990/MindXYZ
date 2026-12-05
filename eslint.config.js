@@ -22,6 +22,8 @@ export default tseslint.config(
       'packages/*/*.config.ts',
       'packages/web/pwa/*.ts',
       'packages/web/scripts/*.mjs',
+      'packages/server/trace/*.mjs',
+      'packages/server/test/fixtures/**/*.mjs',
       'e2e/**/*.{ts,mjs}',
     ],
     languageOptions: { globals: globals.node },

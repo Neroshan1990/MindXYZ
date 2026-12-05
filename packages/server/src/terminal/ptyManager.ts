@@ -115,6 +115,10 @@ export class PtyManager {
     onData?: (data: string) => void;
     /** When the process ends; `code` is null when it was ended by a signal. */
     onExit?: (code: number | null) => void;
+    /** Variables added to this terminal's environment (a function-flow recording's tracer). */
+    env?: Record<string, string>;
+    /** Shown in the terminal's tab instead of the command. */
+    title?: string;
   }): string {
     if (this.sessions.size >= this.opts.maxSessions) {
       throw new Error(`Too many terminals (max ${this.opts.maxSessions}). Close some first.`);
@@ -128,13 +132,16 @@ export class PtyManager {
       cols: o.cols,
       rows: o.rows,
       cwd: o.cwdAbs,
-      env: shellEnv(this.opts.env ?? process.env),
+      env: { ...shellEnv(this.opts.env ?? process.env), ...o.env },
     });
 
     const id = randomBytes(6).toString('hex');
     const session: Session = {
       id,
-      title: o.command ? `${o.exec ? '▶ ' : ''}${o.command}`.slice(0, 40) : shellName,
+      title: (o.title ?? (o.command ? `${o.exec ? '▶ ' : ''}${o.command}` : shellName)).slice(
+        0,
+        40,
+      ),
       cwd: o.cwdRel,
       createdAt: Date.now(),
       proc,

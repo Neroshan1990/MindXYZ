@@ -1,4 +1,3 @@
-import { existsSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -16,6 +15,7 @@ import {
   type LspState,
   type ServerMessage,
 } from '@mindxyz/shared';
+import { projectOf } from '../code/project';
 import type { CodeIntelRuntime } from '../code/runtime';
 import type { PathGuard } from '../fs/pathGuard';
 import {
@@ -343,12 +343,7 @@ export class LspManager {
 
   /** The nearest folder with .git up to the workspace root; else the top-level folder; else ''. */
   private projectOf(rel: string): string {
-    const parts = rel.split('/').slice(0, -1);
-    for (let n = parts.length; n >= 0; n--) {
-      const dir = parts.slice(0, n).join('/');
-      if (existsSync(path.join(this.opts.guard.root, dir, '.git'))) return dir;
-    }
-    return parts[0] ?? '';
+    return projectOf(this.opts.guard.root, rel);
   }
 
   private modeFor(project: string): LspMode {
