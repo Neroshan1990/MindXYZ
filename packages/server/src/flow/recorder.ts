@@ -6,17 +6,20 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   FLOW_MAX_RUNS,
   type FlowData,
+  type FlowProjectResponse,
   type FlowRun,
   type FlowStartRequest,
   type ServerMessage,
 } from '@mindxyz/shared';
 import type { Outline } from '../code/outline';
+import type { CallRow } from '../code/store';
 import { projectOfDir } from '../code/project';
 import type { CodeIntelRuntime } from '../code/runtime';
 import type { PathGuard } from '../fs/pathGuard';
 import { HttpError } from '../http';
 import type { PtyManager } from '../terminal/ptyManager';
 import { convert, parseRaw, type RawTrace } from './convert';
+import { inferEdges } from './infer';
 import { addSymbols } from './symbols';
 
 /** Recordings kept on disk, all together (the oldest go first). */
@@ -45,6 +48,8 @@ export interface FlowRecorderDeps {
   runtime: CodeIntelRuntime;
   /** The code index's outline of a file, to name recorded functions as the index does. */
   outline: (rel: string) => Promise<Outline | null>;
+  /** The code graph's calls, to give quick Node functions their callers. */
+  graph?: { scan: () => Promise<unknown>; callsTo: (name: string) => CallRow[] };
   /** Where recordings are kept: the terminal user's state folder, never the workspace. */
   dir: string;
   traceDir?: string;
@@ -155,7 +160,7 @@ export class FlowRecorder {
     if (!runtime.get().codeExecution) {
       throw new HttpError(
         409,
-        'Recording runs the project\'s code. Turn on "Code execution" in Settings → Code intelligence, then trust the project.',
+        'Recording runs the project\'s code. Turn on "Let MindXYZ run project code" in Settings → Code intelligence → Advanced, then trust the project.',
       );
     }
     if (!runtime.trusted().includes(project)) {
@@ -163,6 +168,22 @@ export class FlowRecorder {
       throw new HttpError(409, `Recording runs the project's code. Trust ${name} first.`);
     }
     return project;
+  }
+
+  /** The project a folder belongs to and whether recording may start there. */
+  async projectFor(rawCwd: string): Promise<FlowProjectResponse> {
+    const abs = await this.deps.guard.resolve(rawCwd);
+    if (!(await fs.stat(abs).catch(() => null))?.isDirectory()) {
+      throw new HttpError(404, 'No such folder');
+    }
+    const cwd = this.deps.guard.toRel(abs);
+    const project = projectOfDir(this.deps.guard.root, cwd);
+    return {
+      cwd,
+      project,
+      trusted: this.deps.runtime.trusted().includes(project),
+      codeExecution: this.deps.runtime.get().codeExecution,
+    };
   }
 
   async start(req: FlowStartRequest): Promise<FlowRun> {
@@ -267,9 +288,21 @@ export class FlowRecorder {
     let next: FlowRun;
     try {
       const raws = await this.readRaw(id);
-      const converted = convert(raws, { root: this.deps.guard.root, startedAt: run.startedAt });
+      const converted = convert(raws, {
+        root: this.deps.guard.root,
+        startedAt: run.startedAt,
+        traceDir: this.traceDir,
+      });
       if (this.deps.runtime.get().engine !== 'off') {
         await addSymbols(converted.functions, this.deps.outline);
+        // Callers of functions too quick for Node's sampled timeline, from the code graph.
+        const sampledOnly = converted.processes.some((p) => !p.exact);
+        if (sampledOnly && this.deps.graph) {
+          await this.deps.graph.scan();
+          converted.edges.push(
+            ...inferEdges(converted.functions, converted.edges, this.deps.graph.callsTo),
+          );
+        }
       }
       const state = a.endedBy ?? 'done';
       next = {

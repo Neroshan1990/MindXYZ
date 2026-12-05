@@ -1,7 +1,96 @@
 import { describe, expect, it } from 'vitest';
 import type { CodeSymbol, FlowFunction } from '@mindxyz/shared';
+import type { CallRow } from '../src/code/store';
 import { convert, packageOf, parseRaw, type NodeRaw, type PythonRaw } from '../src/flow/convert';
+import { inferEdges } from '../src/flow/infer';
 import { symbolFor } from '../src/flow/symbols';
+
+describe("Node's loader frames and quick functions", () => {
+  it('starts stacks at the program, and counts the tracer as the runtime', () => {
+    const c = convert(
+      [
+        {
+          runtime: 'node',
+          pid: 1,
+          main: '/ws/app.js',
+          startEpochMs: 0,
+          durationMs: 3,
+          ended: 'exit',
+          frames: [
+            ['(root)', '', 1, 0],
+            ['runMain', 'node:internal/modules/run_main', 10, 0],
+            ['', '/ws/app.js', 1, 0],
+            ['main', '/ws/app.js', 3, 0],
+            ['start', '/opt/mx/trace/node-preload.mjs', 18, 0],
+          ],
+          nodeFrame: [0, 1, 2, 3, 4],
+          nodeParent: [-1, 0, 1, 2, 0],
+          samples: [3, 1000, 4, 1000],
+          counts: [],
+        },
+      ],
+      { root: '/ws', startedAt: 0, traceDir: '/opt/mx/trace' },
+    );
+    expect(c.functions.map((f) => f.name)).toEqual(['Node.js', '(top level)', 'main']);
+    const roots = c.tree.filter((n) => n.parent === null).map((n) => c.functions[n.fn]!.name);
+    expect(roots).toEqual(['(top level)', 'Node.js']);
+  });
+
+  const f = (id: number, name: string, calls: number, path = 'app.js') =>
+    ({
+      id,
+      name,
+      path,
+      line: id + 1,
+      symbol: name.startsWith('(') ? null : name,
+      kind: 'workspace',
+      calls,
+      totalMs: 0,
+      selfMs: 0,
+    }) satisfies FlowFunction;
+  const row = (caller: string | null, callee: string, path = 'app.js'): CallRow => ({
+    path,
+    caller,
+    callee,
+    qualifier: null,
+    line: 1,
+    text: '',
+  });
+
+  it('gives a function the timeline missed its caller from the code graph', () => {
+    const fns = [
+      f(0, '(top level)', 1),
+      f(1, 'main', 1),
+      f(2, 'mid', 5),
+      f(3, 'leaf', 10),
+      f(4, 'unused', 0),
+    ];
+    const sampled = [
+      { from: -1, to: 0, count: 1 },
+      { from: 0, to: 1, count: 1 },
+    ];
+    const calls: Record<string, CallRow[]> = {
+      main: [row(null, 'main')],
+      mid: [row('main', 'mid')],
+      leaf: [row('mid', 'leaf'), row('elsewhere', 'leaf'), row('mid', 'leaf', 'other.js')],
+      unused: [row('main', 'unused')],
+    };
+    const added = inferEdges(fns, sampled, (n) => calls[n] ?? []);
+    expect(added).toEqual([
+      { from: 1, to: 2, count: 5, inferred: true },
+      { from: 2, to: 3, count: 10, inferred: true },
+    ]);
+  });
+
+  it('shares the count when several callers ran', () => {
+    const fns = [f(0, 'a', 1), f(1, 'b', 1), f(2, 'leaf', 6)];
+    const added = inferEdges(fns, [], () => [row('a', 'leaf'), row('b', 'leaf')]);
+    expect(added).toEqual([
+      { from: 0, to: 2, count: 0, inferred: true },
+      { from: 1, to: 2, count: 0, inferred: true },
+    ]);
+  });
+});
 
 const ROOT = '/ws';
 

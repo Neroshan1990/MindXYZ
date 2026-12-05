@@ -95,8 +95,16 @@ export interface FlowFunction {
 export interface FlowEdge {
   from: number;
   to: number;
-  /** Calls along this edge: exact for Python; for Node, the times the timeline saw it start. */
+  /**
+   * Calls along this edge: exact for Python; for Node, the times the timeline saw it start, or
+   * (inferred) the callee's exact count when it has one caller; 0 when not known.
+   */
   count: number;
+  /**
+   * Node: a function too quick for the sampled timeline, whose caller comes from the code graph
+   * (a call to it written in a function that also ran).
+   */
+  inferred?: boolean;
 }
 
 /** The call tree: one node per distinct call path. */
@@ -133,6 +141,37 @@ export interface FlowData {
   spans: FlowSpan[];
   /** Only the longest FLOW_MAX_SPANS calls are on the timeline. */
   spansTruncated: boolean;
+}
+
+/** The possible flow from a function: what the code graph says it calls, before any run. */
+export const FlowStaticQuery = z.object({
+  path: z.string().min(1).max(4096),
+  name: z.string().min(1).max(500),
+  depth: z.coerce.number().int().min(1).max(6).default(4),
+});
+export type FlowStaticQuery = z.infer<typeof FlowStaticQuery>;
+
+export interface FlowStaticResponse {
+  /** functions[0] when found; null when the definition is not in the index. */
+  entry: { path: string; symbol: string; line: number } | null;
+  /** calls, totalMs and selfMs are 0: nothing ran. */
+  functions: FlowFunction[];
+  /** count 1: possible, not counted. */
+  edges: FlowEdge[];
+  /** Calls to names with no definition in the workspace (libraries, built-ins), left out. */
+  external: number;
+  truncated: boolean;
+  complete: boolean;
+}
+
+export const FlowProjectQuery = z.object({ cwd: z.string().max(4096).default('') });
+
+/** Whether recording can start in a folder: code execution on and its project trusted. */
+export interface FlowProjectResponse {
+  cwd: string;
+  project: string;
+  trusted: boolean;
+  codeExecution: boolean;
 }
 
 export interface FlowRunsResponse {

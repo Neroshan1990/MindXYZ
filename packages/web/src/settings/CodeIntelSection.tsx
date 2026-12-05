@@ -431,7 +431,7 @@ export function CodeIntelSection() {
               checked={draft.codeExecution}
               onChange={(e) => edit({ codeExecution: e.target.checked })}
             />
-            <span>Let language servers run project code</span>
+            <span>Let MindXYZ run project code (language servers, Function flow)</span>
           </label>
           <p className="ci-note small">
             <b>Gives:</b> {valueNote('codeExecution', draft).gives} <b>Costs:</b>{' '}

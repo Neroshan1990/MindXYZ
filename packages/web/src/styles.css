@@ -14,6 +14,20 @@
   --warn: #c9861a;
   --warn-bg: #fff4dc;
   --bad: #d64545;
+  /*
+   * Chart series (Function flow: one per file). The dataviz reference palette, in its checked
+   * order: passes colour-blind separation on our light and dark surfaces. Four light steps are
+   * under 3:1 contrast, so every box and bar also carries a text label, and a tree view exists.
+   */
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --series-4: #f2a600;
+  --series-5: #ee7fac;
+  --series-6: #008a17;
+  --series-7: #6a4ce2;
+  --series-8: #ec4647;
+  --series-none: #8a909c;
   /* Hit-target size: compact for mice, 44px for touch (see pointer: coarse below). */
   --touch: 30px;
   --row: 26px;
@@ -40,6 +54,15 @@
   --accent: #6b97f0;
   --accent-text: #0e1420;
   --warn-bg: #3a2f17;
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --series-3: #00a888;
+  --series-4: #d28e05;
+  --series-5: #e24d8b;
+  --series-6: #0aac23;
+  --series-7: #9887ef;
+  --series-8: #eb6263;
+  --series-none: #5d6470;
 }
 
 @media (pointer: coarse) {
@@ -2785,5 +2808,405 @@ select {
     left: 12px;
     right: 12px;
     bottom: calc(68px + env(safe-area-inset-bottom));
+  }
+}
+
+/* ---------- Function flow (flow/) ---------- */
+.tab.flow-tab .tab-icon {
+  color: var(--accent);
+  flex: none;
+}
+.flow-pane {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  background: var(--surface);
+}
+.flow-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+  flex: none;
+}
+.flow-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 6px 8px;
+}
+.flow-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11px;
+  color: var(--muted);
+  min-width: 0;
+}
+.flow-field.grow {
+  flex: 1 1 240px;
+}
+.flow-field input,
+.flow-field select {
+  min-height: var(--touch);
+  width: 100%;
+  font: inherit;
+  font-size: 13px;
+  color: var(--text);
+}
+.flow-field input[aria-label='Folder to run in'] {
+  width: 150px;
+}
+.flow-head .banner {
+  margin: 0;
+}
+.flow-error {
+  margin: 0;
+  color: var(--bad);
+  font-size: 13px;
+}
+.flow-msg {
+  padding: 16px;
+  font-size: 13px;
+  max-width: 70ch;
+}
+.flow-msg p {
+  margin: 0 0 8px;
+}
+.flow-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 0;
+  padding: 8px 12px 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.flow-summary .chip[data-state='failed'] {
+  color: var(--bad);
+}
+.flow-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  padding: 4px 12px;
+}
+.flow-tabs > button {
+  min-height: var(--touch);
+  padding: 0 12px;
+  border-radius: 6px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.flow-tabs > button.active {
+  background: var(--selected);
+  color: var(--text);
+}
+.flow-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin: 0 0 0 auto;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  color: var(--muted);
+}
+.flow-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.flow-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  flex: none;
+}
+.flow-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+  border-top: 1px solid var(--border);
+}
+.flow-body.with-details {
+  grid-template-columns: minmax(0, 1fr) 260px;
+}
+.flow-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.flow-graph {
+  position: relative;
+  flex: 1 1 240px;
+  min-height: 200px;
+  background: var(--bg);
+  overflow: hidden;
+}
+.flow-graph svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 200px;
+  touch-action: none;
+  cursor: grab;
+}
+.flow-graph svg:active {
+  cursor: grabbing;
+}
+.flow-box {
+  fill: var(--surface);
+  stroke: var(--border);
+  stroke-width: 1;
+}
+.flow-node {
+  cursor: pointer;
+}
+.flow-node:hover .flow-box {
+  stroke: var(--muted);
+}
+.flow-node:focus-visible {
+  outline: none;
+}
+.flow-node:focus-visible .flow-box,
+.flow-node.selected .flow-box {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+.flow-node.outside .flow-box {
+  fill: var(--surface-2);
+}
+.flow-name {
+  font: 600 12.5px var(--font-ui);
+  fill: var(--text);
+}
+.flow-where,
+.flow-self {
+  font: 11px var(--font-ui);
+  fill: var(--muted);
+}
+.flow-edge path {
+  fill: none;
+  stroke: var(--muted);
+  stroke-opacity: 0.55;
+}
+.flow-edge.possible path {
+  stroke-dasharray: 5 4;
+}
+.flow-edge.inferred path {
+  stroke-dasharray: 1.5 3.5;
+  stroke-linecap: round;
+}
+.flow-edge.hot path {
+  stroke: var(--accent);
+  stroke-opacity: 1;
+}
+svg[data-selected='true'] .flow-edge:not(.hot) path {
+  stroke-opacity: 0.2;
+}
+.flow-arrowhead {
+  fill: var(--muted);
+}
+.flow-arrowhead.hot {
+  fill: var(--accent);
+}
+.flow-count {
+  font: 11px var(--font-ui);
+  fill: var(--muted);
+  paint-order: stroke;
+  stroke: var(--bg);
+  stroke-width: 3px;
+}
+.flow-zoom {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.flow-hidden {
+  position: absolute;
+  left: 12px;
+  bottom: 6px;
+  margin: 0;
+}
+.flow-timeline {
+  position: relative;
+  flex: none;
+  min-height: 110px;
+  max-height: 45%;
+  overflow: auto;
+  border-top: 1px solid var(--border);
+}
+.flow-timeline canvas {
+  display: block;
+  touch-action: pan-y;
+}
+.flow-tip {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 220px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+  font-size: 12px;
+  pointer-events: none;
+  overflow-wrap: anywhere;
+}
+.flow-reset {
+  position: absolute;
+  top: 2px;
+  right: 8px;
+}
+.flow-tree {
+  flex: 1;
+  overflow: auto;
+  font-size: 13px;
+}
+.flow-tree-head,
+.flow-tree-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 64px 76px 76px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+}
+.flow-tree-head {
+  position: sticky;
+  top: 0;
+  background: var(--surface-2);
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 24px;
+}
+.flow-tree-head > span:not(:first-child),
+.flow-tree-row .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.flow-tree-row {
+  min-height: var(--row);
+  cursor: pointer;
+}
+.flow-tree-row:hover {
+  background: var(--hover);
+}
+.flow-tree-row.selected {
+  background: var(--selected);
+}
+.flow-tree-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.flow-tree-name .muted-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.flow-tree-toggle {
+  width: 18px;
+  flex: none;
+  color: var(--muted);
+}
+.flow-details {
+  border-left: 1px solid var(--border);
+  padding: 10px 12px;
+  overflow: auto;
+  font-size: 13px;
+}
+.flow-details h3 {
+  margin: 0 0 4px;
+  font-size: 14px;
+  text-transform: none;
+  letter-spacing: 0;
+  overflow-wrap: anywhere;
+}
+.flow-details h4 {
+  margin: 12px 0 4px;
+  font-size: 12px;
+  color: var(--muted);
+  text-transform: none;
+  letter-spacing: 0;
+}
+.flow-where-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.flow-numbers {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 12px;
+  margin: 10px 0 0;
+}
+.flow-numbers dt {
+  color: var(--muted);
+}
+.flow-numbers dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.flow-links {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.flow-links li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: var(--row);
+}
+.flow-links .link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 767.98px) {
+  .flow-body.with-details {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .flow-details {
+    border-left: none;
+    border-top: 1px solid var(--border);
+  }
+  .flow-field input[aria-label='Folder to run in'] {
+    width: 110px;
+  }
+  .flow-legend {
+    margin-left: 0;
+    width: 100%;
+  }
+  .flow-tree-head,
+  .flow-tree-row {
+    grid-template-columns: minmax(0, 1fr) 48px 64px;
+  }
+  .flow-tree-head > span:last-child,
+  .flow-tree-row .num:last-child {
+    display: none;
   }
 }

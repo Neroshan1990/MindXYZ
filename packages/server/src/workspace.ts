@@ -117,10 +117,11 @@ export async function registerWorkspace(
     broadcast: (msg) => hub.broadcast(msg),
     runtime: codeIntel,
     outline: (rel) => codeIndex.outline(rel),
+    graph: { scan: () => codeIndex.scan(''), callsTo: (name) => codeIndex.store.callsTo(name) },
     dir: flowDir,
     log: warn,
   });
-  registerFlowRoutes(app, flows, codeIntel);
+  registerFlowRoutes(app, { recorder: flows, runtime: codeIntel, guard, index: codeIndex });
   app.addHook('onClose', async () => {
     flows.dispose();
     if (!config.codeIndexDir) await fs.rm(flowDir, { recursive: true, force: true });

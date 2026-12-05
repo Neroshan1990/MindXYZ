@@ -170,7 +170,13 @@ interface Open {
 
 export function convert(
   raws: RawTrace[],
-  opts: { root: string; startedAt: number; maxSpans?: number },
+  opts: {
+    root: string;
+    startedAt: number;
+    maxSpans?: number;
+    /** The tracers' folder: their own frames count as the runtime. */
+    traceDir?: string;
+  },
 ): Converted {
   const fns = new Functions();
   const b = new Builder();
@@ -211,7 +217,11 @@ export function convert(
     const desc = raw.frames.map(([name, file, line, col]): Desc | null | undefined => {
       if (name === '(root)' && file === '') return undefined;
       if (name === '(program)' || name === '(idle)') return null;
-      if (name === '(garbage collector)' || !file.startsWith('/')) {
+      if (
+        name === '(garbage collector)' ||
+        !file.startsWith('/') ||
+        (opts.traceDir && file.startsWith(`${opts.traceDir}/`))
+      ) {
         return ['runtime', '', 0, RUNTIME_NAME];
       }
       if (file.includes('/node_modules/')) return ['library', '', 0, packageOf(file)];
@@ -286,6 +296,10 @@ export function convert(
         if (top === fn && !isWorkspace(fn)) continue;
         stack.push(fn);
       }
+      // Node's own frames that load the program (module loader, the tracer) come before its
+      // first line: start the stack at the program.
+      const firstOwn = stack ? stack.findIndex(isWorkspace) : -1;
+      if (stack && firstOwn > 0) stack = stack.slice(firstOwn);
       stacks.set(node, stack);
       return stack;
     };

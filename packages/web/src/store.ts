@@ -59,6 +59,11 @@ export interface State {
   wrap: boolean;
   toasts: Toast[];
   menu: { x: number; y: number; title?: string; items: MenuItem[] } | null;
+  /**
+   * The Function flow tab, pinned first in the editor's tab bar: closed, shown, or open behind
+   * a file tab. It is not a file, so it is kept apart from `tabs`.
+   */
+  flowTab: 'closed' | 'shown' | 'open';
 }
 
 const isMobileWidth = () =>
@@ -77,10 +82,20 @@ export const useStore = create<State>()(() => ({
   wrap: isMobileWidth(),
   toasts: [],
   menu: null,
+  flowTab: 'closed',
 }));
 
 export const getState = useStore.getState;
 export const setState = useStore.setState;
+
+/** Show the Function flow tab (on a phone, in the editor view). */
+export const showFlowTab = () =>
+  setState({ flowTab: 'shown', ...(isMobileWidth() ? { mobileView: 'editor' as const } : {}) });
+
+/** A file tab was picked: the Flow tab, if open, goes behind it. */
+export const hideFlowTab = () => {
+  if (getState().flowTab === 'shown') setState({ flowTab: 'open' });
+};
 
 export function patchTab(path: string, patch: Partial<Tab>) {
   setState((s) => ({ tabs: s.tabs.map((t) => (t.path === path ? { ...t, ...patch } : t)) }));

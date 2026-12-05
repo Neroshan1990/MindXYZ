@@ -1,11 +1,35 @@
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { api } from '../api/endpoints';
 import { download } from '../explorer/actions';
 import { openPalette } from '../palette/Palette';
-import { baseName, errorMessage, notify, setState, useStore, type Tab } from '../store';
+import {
+  baseName,
+  errorMessage,
+  hideFlowTab,
+  notify,
+  setState,
+  useStore,
+  type Tab,
+} from '../store';
 import { confirmDialog } from '../ui/dialogs';
-import { CloseIcon } from '../ui/icons';
-import { LANGUAGE_LABELS, detectLanguage } from './languages';
+import { CloseIcon, FlowIcon } from '../ui/icons';
+import { LANGUAGE_LABELS, detectLanguage, type LanguageId } from './languages';
+
+// The Function flow view (graph, timeline) is its own chunk, loaded when first shown.
+const FlowPane = lazy(() => import('../flow/FlowPane').then((m) => ({ default: m.FlowPane })));
+
+/** Files the code graph outlines, for "Show call flow". */
+const FLOW_LANGUAGES = new Set<LanguageId>([
+  'javascript',
+  'typescript',
+  'jsx',
+  'tsx',
+  'python',
+  'go',
+  'rust',
+  'java',
+  'cpp',
+]);
 import { DiffPane } from './DiffPane';
 import { serverLabel, useLsp } from './lspStatus';
 import {
@@ -42,7 +66,11 @@ export function EditorPane() {
   const tabs = useStore((s) => s.tabs);
   const activePath = useStore((s) => s.activePath);
   const mobileView = useStore((s) => s.mobileView);
-  const active = tabs.find((t) => t.path === activePath);
+  const flowTab = useStore((s) => s.flowTab);
+  const fileTab = tabs.find((t) => t.path === activePath);
+  // The Flow tab is shown when picked, or when it is the only tab left.
+  const flowShown = flowTab === 'shown' || (flowTab === 'open' && !fileTab);
+  const active = flowShown ? undefined : fileTab;
   const hostRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -59,18 +87,30 @@ export function EditorPane() {
   const diff = active?.status === 'ready' ? active.diff : null;
   useEffect(() => {
     if (!diff) remeasure();
-  }, [mobileView, diff]);
+  }, [mobileView, diff, flowShown]);
 
   return (
     <div className="editor-pane">
-      {tabs.length > 0 && <TabBar tabs={tabs} activePath={activePath} />}
+      {(tabs.length > 0 || flowTab !== 'closed') && (
+        <TabBar
+          tabs={tabs}
+          activePath={flowShown ? null : activePath}
+          flowTab={flowTab}
+          flowShown={flowShown}
+        />
+      )}
       {active && <Toolbar tab={active} />}
       {active?.conflict && !diff && <ConflictBanner tab={active} />}
       {active?.status === 'ready' && !diff && <TrustBanner path={active.path} />}
       <div className="editor-body">
         <div ref={hostRef} className="cm-host" hidden={active?.status !== 'ready' || !!diff} />
         {active && diff && <DiffPane key={active.path} tab={active} diff={diff} />}
-        {!active && (
+        {flowShown && (
+          <Suspense fallback={<div className="editor-msg">Loading…</div>}>
+            <FlowPane />
+          </Suspense>
+        )}
+        {!active && !flowShown && (
           <div className="editor-msg">
             <p>No file open.</p>
             <p className="muted-text">
@@ -115,17 +155,56 @@ export function EditorPane() {
   );
 }
 
-function TabBar({ tabs, activePath }: { tabs: Tab[]; activePath: string | null }) {
+function TabBar({
+  tabs,
+  activePath,
+  flowTab,
+  flowShown,
+}: {
+  tabs: Tab[];
+  activePath: string | null;
+  flowTab: 'closed' | 'shown' | 'open';
+  flowShown: boolean;
+}) {
   const listRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     listRef.current
       ?.querySelector('.tab.active')
       ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, [activePath]);
+  }, [activePath, flowShown]);
+
+  const pick = (path: string) => {
+    hideFlowTab();
+    setState({ activePath: path });
+  };
 
   return (
     <div className="tabbar" role="tablist" ref={listRef}>
+      {flowTab !== 'closed' && (
+        <div
+          role="tab"
+          aria-selected={flowShown}
+          tabIndex={0}
+          className={`tab flow-tab${flowShown ? ' active' : ''}`}
+          title="Function flow"
+          onClick={() => setState({ flowTab: 'shown' })}
+          onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && setState({ flowTab: 'shown' })}
+        >
+          <FlowIcon className="tab-icon" />
+          <span className="tab-name">Flow</span>
+          <button
+            className="tab-close"
+            aria-label="Close Function flow"
+            onClick={(e) => {
+              e.stopPropagation();
+              setState({ flowTab: 'closed' });
+            }}
+          >
+            <CloseIcon className="x" />
+          </button>
+        </div>
+      )}
       {tabs.map((t) => (
         <div
           key={t.path}
@@ -134,10 +213,8 @@ function TabBar({ tabs, activePath }: { tabs: Tab[]; activePath: string | null }
           tabIndex={0}
           className={`tab${t.path === activePath ? ' active' : ''}${t.dirty ? ' dirty' : ''}`}
           title={t.path}
-          onClick={() => setState({ activePath: t.path })}
-          onKeyDown={(e) =>
-            (e.key === 'Enter' || e.key === ' ') && setState({ activePath: t.path })
-          }
+          onClick={() => pick(t.path)}
+          onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && pick(t.path)}
           onAuxClick={(e) => e.button === 1 && void requestClose(t)}
         >
           <span className="tab-name">{baseName(t.path)}</span>
@@ -215,6 +292,15 @@ function Toolbar({ tab }: { tab: Tab }) {
         >
           ±
         </button>
+        {ready && FLOW_LANGUAGES.has(detectLanguage(tab.path)) && (
+          <button
+            title="Show call flow: what the function at the cursor may call"
+            aria-label="Show call flow"
+            onClick={() => void import('../flow/store').then((m) => m.showFlowFromCursor(tab.path))}
+          >
+            ⇶
+          </button>
+        )}
         {hasServer && ready && (
           <button
             title="Code actions: definition, references, rename, quick fix, format"

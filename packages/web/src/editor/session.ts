@@ -22,6 +22,7 @@ import {
   isWithin,
   notify,
   patchTab,
+  hideFlowTab,
   setState,
   useStore,
   type Tab,
@@ -277,6 +278,7 @@ export async function openFile(
   opts: { activate?: boolean; restoring?: boolean } = {},
 ) {
   const activate = opts.activate ?? true;
+  if (activate) hideFlowTab();
   if (findTab(path)) {
     if (activate) setState({ activePath: path, ...(isMobile() ? { mobileView: 'editor' } : {}) });
     return;

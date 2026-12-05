@@ -12,6 +12,11 @@ import { ActivitySection, SecretsSection } from './ServerSections';
 const useOpen = create<{ open: boolean }>()(() => ({ open: false }));
 export const openSettings = () => useOpen.setState({ open: true });
 const close = () => useOpen.setState({ open: false });
+/** Called each time the Settings dialog closes (settings may have changed). */
+export const onSettingsClosed = (listener: () => void) =>
+  useOpen.subscribe((s, prev) => {
+    if (prev.open && !s.open) listener();
+  });
 
 registerOverlay({
   priority: 10,

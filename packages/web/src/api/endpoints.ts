@@ -17,7 +17,13 @@ import type {
   CodeIntelSettingsResponse,
   CodeIntelValues,
   CodeMachineResponse,
+  CodeOutlineResponse,
   CodeTrustResponse,
+  FlowData,
+  FlowProjectResponse,
+  FlowRun,
+  FlowRunsResponse,
+  FlowStaticResponse,
   CreateRequest,
   CreateTokenRequest,
   CreateTokenResponse,
@@ -113,6 +119,18 @@ export const api = {
   codeMachine: () => apiGet<CodeMachineResponse>('/api/code/machine'),
   setCodeTrust: (project: string, trusted: boolean) =>
     apiSend<CodeTrustResponse>('PUT', '/api/code/trust', { project, trusted }),
+  codeOutline: (path: string) => apiGet<CodeOutlineResponse>(`/api/code/outline${q(path)}`),
+
+  flowRuns: () => apiGet<FlowRunsResponse>('/api/flow/runs'),
+  flowRun: (id: string) => apiGet<FlowData>(`/api/flow/runs/${id}`),
+  flowStart: (command: string, cwd: string) =>
+    apiSend<FlowRun>('POST', '/api/flow/runs', { command, cwd }),
+  flowStop: (id: string) => apiSend<FlowRun>('POST', `/api/flow/runs/${id}/stop`, {}),
+  flowDelete: (id: string) => apiSend<{ ok: true }>('DELETE', `/api/flow/runs/${id}`),
+  flowProject: (cwd: string) =>
+    apiGet<FlowProjectResponse>(`/api/flow/project?${new URLSearchParams({ cwd })}`),
+  flowStatic: (path: string, name: string) =>
+    apiGet<FlowStaticResponse>(`/api/flow/static?${new URLSearchParams({ path, name })}`),
 
   agentStatus: () => apiGet<AgentStatus>('/api/agent/status'),
   agentSpending: () => apiGet<AgentSpendingResponse>('/api/agent/spending'),

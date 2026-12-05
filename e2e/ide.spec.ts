@@ -1144,3 +1144,137 @@ test('phone layout: one view at a time with a bottom bar @phone', async ({ page 
   await nav.getByRole('button', { name: /Files/ }).tap();
   await expect(treeItem(page, 'hello.txt')).toBeVisible();
 });
+
+/** Code execution on and the "flow" folder trusted for `body`; both put back afterwards. */
+async function withFlowTrust(page: Page, body: () => Promise<void>, trust = true) {
+  const headers = { 'x-requested-with': 'mindxyz' };
+  const values = (await (await page.request.get('/api/code/settings')).json()).values;
+  try {
+    await page.request.put('/api/code/settings', {
+      headers,
+      data: { ...values, codeExecution: true },
+    });
+    if (trust) {
+      await page.request.put('/api/code/trust', {
+        headers,
+        data: { project: 'flow', trusted: true },
+      });
+    }
+    await body();
+  } finally {
+    await page.request.put('/api/code/trust', {
+      headers,
+      data: { project: 'flow', trusted: false },
+    });
+    await page.request.put('/api/code/settings', { headers, data: values });
+  }
+}
+
+test('function flow: record an app, see its calls in order, open the code, the possible flow', async ({
+  page,
+}) => {
+  await login(page);
+  await page.getByRole('button', { name: 'Function flow' }).click();
+  const pane = page.locator('.flow-pane');
+  await expect(pane).toContainText('See how your app runs');
+  await pane.getByLabel('Command to record').fill('node app.mjs');
+  await pane.getByLabel('Folder to run in').fill('flow');
+  // Code execution is off: recording says what it needs.
+  const note = page.getByRole('status', { name: 'Recording needs trust' });
+  await expect(note).toContainText('Let MindXYZ run project code');
+
+  await withFlowTrust(
+    page,
+    async () => {
+      // On again: the folder still needs trusting, from the note.
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await expect(note).toContainText('Trust flow');
+      await note.getByRole('button', { name: 'Trust flow' }).click();
+      await expect(note).toHaveCount(0);
+
+      await pane.getByRole('button', { name: '● Record' }).click();
+      const graph = pane.locator('.flow-graph svg');
+      const node = (name: string) => graph.locator(`.flow-node[data-fn="${name}"]`);
+      await expect(node('leaf')).toBeVisible({ timeout: 20_000 });
+      await expect(pane.locator('.flow-summary')).toContainText('Finished');
+      await expect(node('main')).toContainText('×1');
+      await expect(node('mid')).toContainText('×5');
+      await expect(node('leaf')).toContainText('×10');
+      // Start to end, left to right.
+      const x = async (name: string) => (await node(name).boundingBox())!.x;
+      expect(await x('main')).toBeLessThan(await x('mid'));
+      expect(await x('mid')).toBeLessThan(await x('leaf'));
+      await expect(pane.locator('.flow-legend')).toContainText('app.mjs');
+      await expect(pane.locator('.flow-timeline canvas')).toBeVisible();
+
+      // A box's details: where it is, who called it.
+      await node('leaf').click();
+      const details = pane.getByRole('complementary', { name: 'Selected function' });
+      await expect(details).toContainText('flow/app.mjs:1');
+      await expect(details.locator('.flow-numbers')).toContainText('10');
+      await expect(details.getByRole('button', { name: 'mid' })).toBeVisible();
+
+      // The same as text.
+      await pane.getByRole('tab', { name: 'Tree' }).click();
+      // (The tree lists what the timeline sampled: main is always there, quick calls may not be.)
+      await expect(pane.getByRole('tree', { name: 'Call tree' })).toContainText('Calls');
+      await expect(pane.getByRole('treeitem').filter({ hasText: 'main' }).first()).toBeVisible();
+      await pane.getByRole('tab', { name: 'Graph' }).click();
+
+      // Open goes to the code; the Flow tab stays.
+      await details.getByRole('button', { name: 'Open' }).click();
+      await expect(page.locator('.editor-pane .crumbs')).toHaveText('flow/app.mjs');
+      await expect(page.locator('.cm-activeLine')).toContainText('function leaf');
+      await expect(page.getByRole('tab', { name: /Flow/ })).toBeVisible();
+
+      // The possible flow from main, from the code graph: nothing runs.
+      await page.locator('.cm-content').getByText('function main()').click();
+      await page.getByRole('button', { name: 'Show call flow' }).click();
+      await expect(pane.locator('.flow-summary')).toContainText('Possible');
+      await expect(node('mid')).toBeVisible();
+      await expect(graph.locator('.flow-edge.possible').first()).toBeAttached();
+      expect(await x('main')).toBeLessThan(await x('leaf'));
+
+      // The recording is still in the list, and can be deleted.
+      const show = pane.getByLabel('Flow to show');
+      await show.selectOption({ label: await show.locator('optgroup option').first().innerText() });
+      await expect(pane.locator('.flow-summary')).toContainText('Finished');
+      await pane.getByRole('button', { name: 'Delete' }).click();
+      await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
+      await expect(pane.getByLabel('Flow to show')).not.toContainText('node app.mjs');
+    },
+    false,
+  );
+});
+
+test('function flow on a phone: the tree, no sideways scroll @phone', async ({ page }) => {
+  await login(page);
+  await withFlowTrust(page, async () => {
+    await page.locator('.topbar').getByRole('button', { name: 'Function flow' }).tap();
+    const pane = page.locator('.flow-pane');
+    await expect(pane).toBeVisible();
+    await pane.getByLabel('Command to record').fill('node app.mjs');
+    await pane.getByLabel('Folder to run in').fill('flow');
+    await expect(page.getByRole('status', { name: 'Recording needs trust' })).toHaveCount(0);
+    await pane.getByRole('button', { name: '● Record' }).tap();
+    // Narrow screens start on the tree.
+    await expect(pane.getByRole('treeitem').filter({ hasText: 'main' }).first()).toBeVisible({
+      timeout: 20_000,
+    });
+    await expect(pane.getByRole('tab', { name: 'Tree' })).toHaveAttribute('aria-selected', 'true');
+    await pane.getByRole('treeitem').filter({ hasText: 'main' }).first().click();
+    await expect(pane.getByRole('complementary', { name: 'Selected function' })).toBeVisible();
+    const scroll = await page.evaluate(() => [
+      document.documentElement.scrollWidth,
+      window.innerWidth,
+    ]);
+    expect(scroll[0]).toBeLessThanOrEqual(scroll[1]!);
+    await pane.getByRole('tab', { name: 'Graph' }).tap();
+    await expect(pane.locator('.flow-node[data-fn="main"]')).toBeVisible();
+    const after = await page.evaluate(() => document.documentElement.scrollWidth);
+    expect(after).toBeLessThanOrEqual(scroll[1]!);
+    // Clean up this recording.
+    await pane.getByRole('button', { name: 'Delete' }).tap();
+    await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).tap();
+  });
+});

@@ -22,7 +22,7 @@ import { focusTerminal, newTerminal, useTerminals } from './terminal/terminals';
 import { TerminalTextSheet } from './terminal/TextSheet';
 import { ContextMenu, Toasts } from './ui/ContextMenu';
 import { DialogHost, confirmDialog } from './ui/dialogs';
-import { GearIcon, PlayIcon, SearchIcon } from './ui/icons';
+import { FlowIcon, GearIcon, PlayIcon, SearchIcon } from './ui/icons';
 
 // The agent panel (with its Markdown renderer) is its own chunk, loaded when first opened.
 const AgentPanel = lazy(() =>
@@ -251,6 +251,13 @@ function Workbench() {
             onClick={() => openPalette('tasks')}
           >
             <PlayIcon />
+          </button>
+          <button
+            title="Function flow: record how your app runs"
+            aria-label="Function flow"
+            onClick={() => void import('./flow/store').then((m) => m.openFlow())}
+          >
+            <FlowIcon />
           </button>
           <button title="Settings (Ctrl+,)" aria-label="Settings" onClick={openSettings}>
             <GearIcon />

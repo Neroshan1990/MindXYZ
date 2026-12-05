@@ -48,6 +48,29 @@ write(
 write('code/use.ts', "import { area } from './shapes';\n\nexport const room = area(3, 4);\n");
 write('code/extra.ts', 'export const size = room * 2;\n');
 write('py/app.py', 'count: int = "three"\n');
+// Function flow: a small app to record (flow tests trust the "flow" folder).
+write(
+  'flow/app.mjs',
+  [
+    'function leaf(n) {',
+    '  return n + 1;',
+    '}',
+    'function mid(n) {',
+    '  return leaf(n) + leaf(n);',
+    '}',
+    'function main() {',
+    '  let t = 0;',
+    '  for (let i = 0; i < 5; i++) t += mid(i);',
+    "  console.log('total', t);",
+    '}',
+    'main();',
+    '',
+  ].join('\n'),
+);
+write(
+  'flow/package.json',
+  JSON.stringify({ name: 'flow-demo', private: true, scripts: { start: 'node app.mjs' } }),
+);
 
 // The agent's model, scripted: no API key, no network, no cost. A scenario is picked by text in
 // the user's message; its turns are the model's answers, one per request.

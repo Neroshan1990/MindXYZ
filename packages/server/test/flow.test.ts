@@ -7,6 +7,7 @@ import {
   type FlowData,
   type FlowFunction,
   type FlowRun,
+  type FlowStaticResponse,
 } from '@mindxyz/shared';
 import { connectWs, startServer, tempDir, type TestServer } from './helpers';
 
@@ -155,7 +156,7 @@ for (const split of [false, true]) {
     it('needs code execution on and the project trusted', async () => {
       let res = await start('node app.mjs');
       expect(res.statusCode).toBe(409);
-      expect(res.json().error).toMatch(/Code execution/);
+      expect(res.json().error).toMatch(/Let MindXYZ run project code/);
       await s.call({
         method: 'PUT',
         url: '/api/code/settings',
@@ -197,6 +198,15 @@ for (const split of [false, true]) {
       expect(mid).toMatchObject({ calls: 5, line: 4, symbol: 'mid' });
       expect(leaf).toMatchObject({ calls: 10, line: 1 });
       expect(fn(d, 'greet').calls).toBe(1);
+      // Every call has its caller: sampled, or (too quick for the timeline) from the code graph.
+      const edge = (from: string, to: string) =>
+        d.edges.find((e) => e.from === fn(d, from).id && e.to === fn(d, to).id);
+      expect(edge('mid', 'leaf')).toBeDefined();
+      expect(edge('main', 'mid')).toBeDefined();
+      expect(d.tree.filter((n) => n.parent === null).map((n) => d.functions[n.fn]!.name)).toContain(
+        '(top level)',
+      );
+      expect(d.functions.some((f) => f.name === '(outside the workspace)')).toBe(false);
       // Argument values are never recorded.
       expect(JSON.stringify(d)).not.toContain('SECRET-ARG-123');
       expect(d.tracks).toEqual([{ proc: 0, label: 'node proj/app.mjs' }]);
@@ -281,6 +291,43 @@ for (const split of [false, true]) {
       expect(readdirSync(path.join(s.root, 'proj')).sort()).toEqual(
         ['.git', 'app.mjs', 'app.py', 'app.ts', 'parent.mjs', 'ready.txt', 'server.mjs'].sort(),
       );
+    });
+
+    it('tells the view whether a folder can be recorded', async () => {
+      const r = (await s.call({ method: 'GET', url: '/api/flow/project?cwd=proj' })).json();
+      expect(r).toEqual({ cwd: 'proj', project: 'proj', trusted: true, codeExecution: true });
+      const root = (await s.call({ method: 'GET', url: '/api/flow/project' })).json();
+      expect(root).toMatchObject({ project: '', trusted: false });
+      expect((await s.call({ method: 'GET', url: '/api/flow/project?cwd=nope' })).statusCode).toBe(
+        404,
+      );
+    });
+
+    it('gives the possible flow from a function, from the code graph', async () => {
+      const res = await s.call({
+        method: 'GET',
+        url: '/api/flow/static?path=proj/app.mjs&name=main',
+      });
+      expect(res.statusCode, res.body).toBe(200);
+      const f = res.json() as FlowStaticResponse;
+      expect(f.entry).toMatchObject({ path: 'proj/app.mjs', symbol: 'main', line: 10 });
+      const names = f.functions.map((x) => x.name);
+      expect(names.slice(0, 1)).toEqual(['main']);
+      expect(names).toEqual(expect.arrayContaining(['greet', 'mid', 'leaf']));
+      const id = (n: string) => f.functions.find((x) => x.name === n)!.id;
+      expect(f.edges).toEqual(
+        expect.arrayContaining([
+          { from: -1, to: id('main'), count: 1 },
+          { from: id('main'), to: id('mid'), count: 1 },
+          { from: id('mid'), to: id('leaf'), count: 1 },
+        ]),
+      );
+      expect(f.external).toBeGreaterThan(0); // console.log
+      const missing = await s.call({
+        method: 'GET',
+        url: '/api/flow/static?path=proj/app.mjs&name=nothing',
+      });
+      expect(missing.json().entry).toBeNull();
     });
   });
 }

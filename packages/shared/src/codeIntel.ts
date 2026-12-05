@@ -478,14 +478,14 @@ export function valueNote(field: CodeIntelField, v: CodeIntelValues): CodeIntelN
       return v.codeExecution
         ? {
             gives:
-              'Full results for projects that need build scripts, proc macros or tsserver plugins.',
+              'Full results for projects that need build scripts, proc macros or tsserver plugins; trusted projects can be recorded in Function flow.',
             costs:
               'Opening a project can run its code as the terminal user, before any approval: a cloned repo can run anything.',
           }
         : {
             gives: "Language servers never run a project's code.",
             costs:
-              'Rust proc macros, build-script output and tsserver plugins are missing from results.',
+              'Rust proc macros, build-script output and tsserver plugins are missing from results, and Function flow cannot record.',
           };
   }
 }

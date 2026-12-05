@@ -10,6 +10,16 @@ const stroke = {
   strokeLinejoin: 'round',
 } as const;
 
+/** Function flow: a call leading to two more. */
+export const FlowIcon = (p: P) => (
+  <svg {...base} {...p}>
+    <rect x="1.5" y="6" width="4" height="4" rx="1" {...stroke} />
+    <rect x="10.5" y="2" width="4" height="4" rx="1" {...stroke} />
+    <rect x="10.5" y="10" width="4" height="4" rx="1" {...stroke} />
+    <path d="M5.5 8h2.25M7.75 4v8M7.75 4h2.75M7.75 12h2.75" {...stroke} />
+  </svg>
+);
+
 export const ChevronIcon = (p: P) => (
   <svg {...base} {...p}>
     <path d="M6 4l4 4-4 4" {...stroke} />
